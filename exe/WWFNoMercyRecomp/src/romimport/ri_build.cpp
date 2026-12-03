@@ -8,6 +8,7 @@
 #include "ri_revimport.h"
 #include "ri_revmoves.h"
 #include "ri_imports2.h"
+#include "ri_vpw2import.h"
 #include "ri_goldust.h"
 #include "ri_wmport.h"
 #include "ri_ports.h"
@@ -46,6 +47,8 @@ const char* game_title(const std::string& game) {
     if (game == "wm2000") return "WWF WrestleMania 2000";
     if (game == "baddblood") return "WWF WarZone - Badd Blood";
     if (game == "revenge_redux") return "WCW/nWo Revenge Redux patch";
+    if (game == "vpw2") return "Virtual Pro-Wrestling 2";
+    if (game == "vpw2_freem") return "VPW2 Freem Edition (VPW2 + its patch)";
     return "another game";
 }
 static const char* pack_title(const std::string& file) {
@@ -379,7 +382,13 @@ static std::vector<FolderMaker> folder_makers() {
               //  wrestlers\; a mod's or another game's wrestlers go under Other\<its name>\. An install that has him in
               //  Imported\ already keeps him there: a folder is made once.)
               vader_folder(R, RiData{ P.data }, tmp / "Other" / "Badd Blood");
-              return std::vector<std::pair<std::string, std::string>>{ { "Other/Badd Blood", "vader" } }; } },
+              return std::vector<std::pair<std::string, std::string>>{ { "Other/Badd Blood", "vader" } }; }
+             },
+        { "vpw2_freem", 0, [](Roms& R, const BuildPaths& P, const fs::path& tmp) {
+           auto sids = vpw2_freem_folders(R, P.data, tmp / "VPW2 Freem");
+           std::vector<std::pair<std::string, std::string>> made;
+           for (auto& sid : sids) made.push_back({ "VPW2 Freem", sid });
+           return made; } },
         // (nmplus 2026-11-19: Goldust is no longer made -- the user's rule, "no item may need two source games": he is No
         //  Mercy Plus V3's Create-a-Wrestler parts with Badd Blood's record, moveset, theme and Titantron, and his photo is a
         //  stand-in (his face paint), not a photo. A folder made by an earlier start stays, as every folder of the player's.
@@ -409,6 +418,9 @@ BuildResult romimport_build(const BuildPaths& P, json& rec, const std::function<
         // (arenasplit 2026-11-24: Badd Blood's Vader is made from Badd Blood alone now -- no line for him either)
         // (arenasplit 2026-11-24: Jeff Jarrett, The Blue Meanie and the WrestleMania 2000 / Revenge arenas are made from their own
         //  game alone now -- nothing left out with one of the two, so no line for them)
+        if (!R.rom("vpw2_freem") && R.has_patch("vpw2_freem"))
+         say(Say::Removed, R.rom("vpw2") ? std::string("VPW2 Freem Edition: its patch doesn't make it from the VPW2 ROM here -- left out")
+                                         : std::string("VPW2 Freem Edition: its patch is here, but not Virtual Pro-Wrestling 2 (Japan), the ROM it patches -- left out"));
     }
     if (!R.rom("nomercy")) { res.log.push_back("no No Mercy ROM: nothing imported"); return res; }
     std::error_code ec;

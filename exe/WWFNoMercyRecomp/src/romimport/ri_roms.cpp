@@ -16,14 +16,16 @@ static const GameInfo GAMES[] = {
     { "wm2000",        "442d417a52ed672ca1a47e7261a5414debb1e27a", 0x11778BE, 0xA120 / 4, 0x144AA0 },   // WWF WrestleMania 2000 (USA)
     { "baddblood",     "aa8efede5a93cbd943b34fc2a46fe780a1e54825", 0x1137FAA, 0xA120 / 4, 0x144AA0 },   // WWF WarZone - Badd Blood (USA) (v1.0)
     { "revenge_redux", "0695b127b654a1d6b79ffe7e62fb8f2981c26d5c", 0, 0, 0 },                      // WCW/nWo Revenge Redux 05/20/2026
+    { "vpw2",          "82dd25a044689eab57ab362fe10c0da6388c217a", 0, 0, 0 },                      // VPW2 freem edition 2024 patched ROM
+    { "vpw2_freem",    "2d7cfd5396c07aee566bf394537961f027e5e8e7", 0x130A794, 13091, 0x152DF0 },   // VPW2 freem edition 2024 xdelta
 };
-const char* const ALL_GAMES[] = { "nomercy", "nomercy10", "nmplus_v3", "revenge", "wm2000", "baddblood", "revenge_redux", nullptr };
-
+const char* const ALL_GAMES[] = { "nomercy", "nomercy10", "nmplus_v3", "revenge", "wm2000", "baddblood", "revenge_redux", "vpw2", "vpw2_freem", nullptr };
 // No Mercy Plus V3's patch (over v1.0): found by its name, as roms.py does, or by its own fingerprint
 static const char* NMPLUS_PATCH_NAME = "no mercy plus v3.xdelta";
 static const char* NMPLUS_PATCH_SHA1 = "61a67d187a0d4fd34380bdfb93c7e9baafb04633";
 // WCW/nWo Revenge Redux: Revenge + this xdelta (alone in the folder or in the .zip it comes as)
 static const char* REDUX_PATCH_SHA1 = "9341b5224eeab62cacfb80d4323bf0afc602e722";
+static const char* VPW2_FREEM_PATCH_SHA1 = "17d48dbbb4cefbf5bc7efab08784f4e18eef5604";
 
 const GameInfo* game_info(const std::string& name) {
     for (auto& g : GAMES) if (name == g.name) return &g;
@@ -214,6 +216,7 @@ bool Roms::has_patch(const std::string& game) {
         for (auto& f : all) if (lower(f.filename().string()) == NMPLUS_PATCH_NAME) return true;
         return patch(NMPLUS_PATCH_SHA1).has_value();
     }
+    if (game == "vpw2_freem") return patch(VPW2_FREEM_PATCH_SHA1).has_value();
     if (game == "revenge_redux") return patch(REDUX_PATCH_SHA1).has_value();
     return false;
 }
@@ -228,9 +231,10 @@ std::shared_ptr<const Bytes> Roms::rom(const std::string& game) {
     std::shared_ptr<const Bytes> out;
     fs::path p = path(game);
     if (!p.empty()) out = std::make_shared<const Bytes>(read_rom_file(p));
-    else if (game == "nmplus_v3" || game == "revenge_redux") {
+    else if (game == "nmplus_v3" || game == "revenge_redux" || game == "vpw2_freem") {
         // a clean ROM + the player's patch, applied in memory, the result checked by its fingerprint
-        auto base = rom(game == "nmplus_v3" ? "nomercy10" : "revenge");
+        const char* base_name = game == "nmplus_v3" ? "nomercy10" : game == "vpw2_freem" ? "vpw2" : "revenge";
+        auto base = rom(base_name);
         std::optional<Bytes> pb;
         if (game == "nmplus_v3") {
             std::vector<fs::path> all;
@@ -238,7 +242,11 @@ std::shared_ptr<const Bytes> Roms::rom(const std::string& game) {
             for (auto& f : all)
                 if (lower(f.filename().string()) == NMPLUS_PATCH_NAME) { Bytes b; if (read_file_if(f, b)) { pb = std::move(b); break; } }
             if (!pb) pb = patch(NMPLUS_PATCH_SHA1);
-        } else pb = patch(REDUX_PATCH_SHA1);
+        } else if (game == "vpw2_freem") {
+            pb = patch(VPW2_FREEM_PATCH_SHA1);
+        } else {
+            pb = patch(REDUX_PATCH_SHA1);
+        }
         if (base && pb) {
             Bytes made; std::string err;
             if (vcdiff::apply(*base, *pb, made, err) && sha1_hex(made) == g->sha1) out = std::make_shared<const Bytes>(std::move(made));

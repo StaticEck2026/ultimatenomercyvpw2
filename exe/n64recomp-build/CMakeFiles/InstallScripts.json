@@ -1,0 +1,9 @@
+{
+	"InstallScripts" : 
+	[
+		"C:/Users/c/Desktop/UNM/ultimate-no-mercy/exe/n64recomp-build/cmake_install.cmake",
+		"C:/Users/c/Desktop/UNM/ultimate-no-mercy/exe/n64recomp-build/lib/fmt/cmake_install.cmake",
+		"C:/Users/c/Desktop/UNM/ultimate-no-mercy/exe/n64recomp-build/lib/tomlplusplus/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

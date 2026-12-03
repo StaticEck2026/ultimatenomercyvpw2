@@ -211,6 +211,7 @@ set(SOURCES
     ${CMAKE_SOURCE_DIR}/src/romimport/ri_hdrfill.cpp
     ${CMAKE_SOURCE_DIR}/src/romimport/ri_content.cpp
     ${CMAKE_SOURCE_DIR}/src/romimport/ri_imports2.cpp
+    ${CMAKE_SOURCE_DIR}/src/romimport/ri_vpw2import.cpp
     ${CMAKE_SOURCE_DIR}/src/romimport/ri_wmroster.cpp
     ${CMAKE_SOURCE_DIR}/src/romimport/ri_akimodel.cpp
     ${CMAKE_SOURCE_DIR}/src/romimport/ri_wmmoves.cpp
@@ -223,6 +224,7 @@ set(SOURCES
     ${CMAKE_SOURCE_DIR}/src/romimport/ri_wmvenues.cpp     #   (p3wmvenues) arenas_wm.py: WrestleMania 2000's seven venues
     ${CMAKE_SOURCE_DIR}/src/romimport/ri_wmimport.cpp
     ${CMAKE_SOURCE_DIR}/src/romimport/ri_imports2.cpp
+    ${CMAKE_SOURCE_DIR}/src/romimport/ri_vpw2import.cpp
     ${CMAKE_SOURCE_DIR}/src/romimport/ri_goldust.cpp
     ${CMAKE_SOURCE_DIR}/src/romimport/ri_revimport.cpp
     ${CMAKE_SOURCE_DIR}/src/romimport/ri_revmoves.cpp
