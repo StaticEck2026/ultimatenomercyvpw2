@@ -710,6 +710,11 @@ impl App {
                     .map(|n| format!("Wrote {n} animations' positioning to {}", dir.join("animation-poses").display())).unwrap_or_else(|e| e));
                 saved = Some(dir.join("animation-poses"));
             }
+            if ui.button("Export collision & physics (JSON)").on_hover_text("every wall of the arena, its zones and floors, and the logic around them").clicked() {
+                let p = dir.join("collision-physics.json");
+                msg = Some(crate::cli::export_physics(&l.rom, &p).map(|n| format!("Wrote {n} walls to {}", p.display())).unwrap_or_else(|e| e));
+                saved = Some(p);
+            }
             if ui.button("Export skeleton").clicked() {
                 let p = dir.join("skeleton.json");
                 msg = Some(std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|_| crate::cli::export_skeleton(&l.rom, &p))

@@ -49,6 +49,7 @@ file picker; the ROM is copied into the app and reopened on the next start. Ever
     move-editor export-all      <rom> <dir>      every move as its own .nmmove, plus index.json
     move-editor export-anims    <rom> <dir>      every animation file (anim_XXXXX.bin) plus index.json
     move-editor export-poses    <rom> <dir>      every animation's positioning as JSON (poses_XXXXX.json) plus index.json
+    move-editor export-physics  <rom> <out.json> the collision and physics as one JSON file
     move-editor export-skeleton <rom> <out.json>
     move-editor verify          <rom>            every key decoded and encoded again: all must come back the same
     move-editor check           <file.nmmove>
@@ -81,6 +82,22 @@ use it, and for each key (`frame` = 2 × key) every bone 1–19:
 
 All of it is in the man's own axes: y up, facing −z, in the game's units (a man is about 150 tall). `index.json` holds the
 skeleton (bones, names, parents, rest offsets), how to read the files, and every animation with its moves.
+
+## The collision and physics JSON (`export-physics`)
+
+Read from the match overlay (ovl_e: ROM 0x144BE0, loaded at 0x800D9960) as the game has it once a match is set up:
+the setup writes of `link_collision_walls` applied, every chain linked, every normal worked out.
+
+- `walls`: every wall record (0x30 bytes in the game): its four corners, the unit normal (pointing to the side a man
+  may stand on: walls are one-sided), the plane, its box, the side flags (+0x26) and kind flags (+0x28) with the bits
+  named, the next record, a group name, and which tables reach it.
+- `chains`: the master list 0x8014D06C; `ring_zone`, `zone_table` (0x8014D290: four zone lists per row, one per
+  quadrant), `floor_zones` (0x8014DA6C), `floor_pieces` (0x8014675C, per match area) and `wall_push_table` (0x8014D70C).
+- `logic`: what the game's functions do with them (the push out of walls, the probes, the floor test, the relink when
+  the steps or the table break, gravity), the numbers (mat height 90, ring bounce, probe distances) and the states the
+  walls send a man to (crash 21, teeter 193 ...).
+
+Like everything else read from the ROM, the file stays with you: it isn't in this repository.
 
 ## The `.nmmove` file
 

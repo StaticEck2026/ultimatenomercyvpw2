@@ -4,6 +4,7 @@
 pub mod anim;
 pub mod movefile;
 pub mod moves;
+pub mod physics;
 pub mod pose;
 pub mod rom;
 pub mod skeleton;

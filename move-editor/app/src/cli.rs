@@ -14,6 +14,8 @@ move-editor export-anims <rom> <folder>       every animation file (.bin as the 
 move-editor export-skeleton <rom> <out.json>  the 19 bones: order, parents, rest joints
 move-editor export-poses <rom> <folder>       every animation's positioning as JSON: each key's bone angles, places and
                                               joint positions (poses_XXXXX.json), and index.json (the skeleton, the moves)
+move-editor export-physics <rom> <out.json>   the collision and physics: every wall record of the match overlay (corners,
+                                              normals, flags), its chains, zone and floor tables, and the logic around them
 move-editor verify <rom>                      decodes and re-encodes every key of every animation: all must come back the same
 move-editor check <file.nmmove>               reads a move file and checks every part of it
 move-editor import <file.nmmove> <folder>     checks it, then puts it in <folder> (the game's custom moves) by its number
@@ -53,6 +55,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
         "export-poses" => {
             let n = export_poses(&open(a(1)?)?, Path::new(a(2)?))?;
             println!("{n} animations' positioning written");
+            Ok(())
+        }
+        "export-physics" => {
+            let n = export_physics(&open(a(1)?)?, Path::new(a(2)?))?;
+            println!("{n} wall records written");
             Ok(())
         }
         "verify" => verify(&open(a(1)?)?),
@@ -200,6 +207,18 @@ pub fn pose_json(sk: &Skeleton, f: u32, a: &Anim, moves: &[u32], record: Option<
 
 /// Every animation's positioning, one JSON file each (poses_XXXXX.json), and index.json: the skeleton (bones, names,
 /// parents, rest offsets), how to read the files, and every animation with the moves that use it.
+/// The collision and physics as one JSON file; returns how many wall records it holds.
+pub fn export_physics(rom: &Rom, out: &Path) -> Result<usize, String> {
+    let v = nmrom::physics::export(rom)?;
+    let n = v["walls"].as_array().map(|a| a.len()).unwrap_or(0);
+    if let Some(d) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+    }
+    let text = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
+    std::fs::write(out, text).map_err(|e| format!("{}: {e}", out.display()))?;
+    Ok(n)
+}
+
 pub fn export_poses(rom: &Rom, dir: &Path) -> Result<usize, String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let sk = Skeleton::read(rom);

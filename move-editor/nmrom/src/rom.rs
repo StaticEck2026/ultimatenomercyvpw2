@@ -110,6 +110,11 @@ impl Rom {
         Ok(raw.to_vec())
     }
 
+    /// `n` bytes of the ROM at offset `at` (None past its end).
+    pub fn raw(&self, at: usize, n: usize) -> Option<&[u8]> {
+        self.data.get(at..at.checked_add(n)?)
+    }
+
     /// `n` bytes of the main code segment at RAM address `vaddr`.
     pub fn main(&self, vaddr: u32, n: usize) -> &[u8] {
         let o = (vaddr - MAIN_VRAM) as usize + MAIN_ROM;
