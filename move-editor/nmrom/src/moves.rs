@@ -56,6 +56,35 @@ impl Kind {
     }
 }
 
+/// What a step's run of animation files plays as, one clip at a time: who is in it (the man's name in the move, and which
+/// of the run's files is his). A pair: the attacker and the defender. Three: a double team -- the lead, his partner, the
+/// man (mod movex.c). Five: a turnbuckle dive's parts, one man each (its flight, its landing, the miss ...). Eight: a
+/// hold's block -- the hold's pair, then its three endings' pairs. Otherwise pairs, then one left alone.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Clip {
+    pub label: String,
+    pub men: Vec<(String, usize)>,
+}
+
+pub fn clips(files: usize) -> Vec<Clip> {
+    let man = |who: &str, i: usize| (who.to_string(), i);
+    let pairs = |n: usize, names: &dyn Fn(usize) -> String| -> Vec<Clip> {
+        (0..n / 2)
+            .map(|p| Clip { label: names(p), men: vec![man("attacker", 2 * p), man("defender", 2 * p + 1)] })
+            .chain((n % 2 == 1).then(|| Clip { label: format!("file {}", n), men: vec![man("attacker", n - 1)] }))
+            .collect()
+    };
+    match files {
+        0 => vec![],
+        1 => vec![Clip { label: "the move".into(), men: vec![man("attacker", 0)] }],
+        2 => pairs(2, &|_| "the move".into()),
+        3 => vec![Clip { label: "the move".into(), men: vec![man("lead", 0), man("partner", 1), man("the man", 2)] }],
+        5 => (0..5).map(|i| Clip { label: format!("part {}", i + 1), men: vec![man("attacker", i)] }).collect(),
+        8 => pairs(8, &|p| if p == 0 { "the hold".into() } else { format!("ending {p}") }),
+        n => pairs(n, &|p| format!("pair {}", p + 1)),
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Step {
     pub number: u32,

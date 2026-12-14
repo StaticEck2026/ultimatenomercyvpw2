@@ -42,6 +42,8 @@ pub struct Rom {
     data: Vec<u8>,
     table: Vec<u32>,
     pub title: String,
+    /// file 0x2BF, read once: every animation file's 36-byte record
+    anim_records: std::sync::OnceLock<Vec<u8>>,
 }
 
 impl Rom {
@@ -75,7 +77,7 @@ impl Rom {
         if !ok {
             return Err(RomError::Table);
         }
-        Ok(Rom { data, table, title })
+        Ok(Rom { data, table, title, anim_records: std::sync::OnceLock::new() })
     }
 
     /// How many files (numbered 1..=count).
@@ -84,6 +86,13 @@ impl Rom {
     }
 
     /// File `i` (1-based), unpacked.
+    /// an animation file's 36-byte record (file 0x2BF: when it's struck, its sounds ...), by the file's number
+    pub fn anim_record(&self, file: u32) -> Option<[u8; 36]> {
+        let all = self.anim_records.get_or_init(|| self.file(0x2BF).unwrap_or_default());
+        let i = file.checked_sub(crate::anim::FIRST_ANIM_FILE)? as usize;
+        all.get(i * 36..i * 36 + 36).map(|s| s.try_into().unwrap())
+    }
+
     pub fn file(&self, i: u32) -> Result<Vec<u8>, RomError> {
         let i = i as usize;
         if i == 0 || i >= TABLE_N {

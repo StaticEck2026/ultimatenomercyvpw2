@@ -82,11 +82,13 @@
 //   moves\movex.json, moves\anims\
 //                  2026-11-13 (movelib): moves of his own, each with its own animations, for his moves.json to name as
 //                  "own:<name>": {"moves": {"<name>": {"on": <the No Mercy move it's played on: its record, its timing>,
-//                  "anims": [<the attacker's file>, <the defender's>], "records": [<36 bytes of hex>, <36>],
+//                  "anims": [<the attacker's file>, <the defender's>, ...], "records": [<36 bytes of hex>, <36>, ...],
 //                  "then": {"anims": [8 files], "records": [8]}}}} -- the files relative to moves\, as the game plays an
 //                  animation (No Mercy's form: a 4-byte header, then a key every 2 frames), each with its animation
 //                  record (No Mercy's file 0x2BF's form: when it's struck, its sounds); "then", for a move that goes on to a
-//                  hold, the hold's loop pair and its three endings' pairs. Any number of moves; their files get game file
+//                  hold, the hold's loop pair and its three endings' pairs. (2026-12-14) "anims" may have 2 to 8 files, as
+//                  a library move's roles: a double team's three, a dive's five; the move editor (move-editor\) writes
+//                  these from an edited move (its "install"). Any number of moves; their files get game file
 //                  numbers only while a match has him in it (as his model's do), so how many there are costs nothing.
 //   photo.bin      his select-screen photo: 16-colour palette (32 bytes), then 64 x 64 at 4 bits a pixel (2048 bytes).
 //   photo_c1.bin .. photo_c3.bin
@@ -1322,7 +1324,12 @@ std::string read_own_moves(const std::filesystem::path& folder, Wrestler& w) {
         if (!m.is_object()) return "move \"" + name + "\" isn't an object";
         const int64_t base = m.contains("on") ? number_of(m["on"]) : -1;
         if (base < 0 || base > 0xFFFF) return "move \"" + name + "\" needs \"on\": the No Mercy move it's played on";
-        if (!files(m, 2, om.pair, wrong)) return "move \"" + name + "\" " + wrong;
+        // (2026-12-14, move editor) 2 to 8 animations, one after another, as a library move's (its pair, then its further
+        // roles: a double team's man, a dive's parts -- om.n, movex.c movex_anim); before, exactly the pair
+        const size_t want = (m.contains("anims") && m["anims"].is_array()) ? m["anims"].size() : 0;
+        if (want < 2 || want > 8) return "move \"" + name + "\" needs \"anims\": 2 to 8 files (the attacker's, the defender's, ...)";
+        if (!files(m, want, om.pair, wrong)) return "move \"" + name + "\" " + wrong;
+        om.n = uint16_t(want);
         if (m.contains("then")) {
             if (!files(m["then"], 8, om.then, wrong)) return "move \"" + name + "\" \"then\" " + wrong;
             om.has_then = true;

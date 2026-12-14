@@ -8,7 +8,8 @@ use crate::rom::{Rom, RomError};
 use serde::{Deserialize, Serialize};
 
 pub const FORMAT: &str = "unm-move";
-pub const VERSION: u32 = 1;
+/// 2: each animation carries its record (file 0x2BF). A version 1 file is still read.
+pub const VERSION: u32 = 2;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct MoveFile {
@@ -37,6 +38,9 @@ pub struct AnimFile {
     /// the game's file number it came from
     pub file: u32,
     pub header: String,
+    /// the animation's own 36-byte record (file 0x2BF: when it's struck, its sounds ...), hex; none in a version 1 file
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record: Option<String>,
     pub keys: Vec<String>,
 }
 
@@ -77,7 +81,7 @@ impl From<RomError> for MoveFileError {
 
 impl AnimFile {
     pub fn from_anim(role: u32, file: u32, a: &Anim) -> AnimFile {
-        AnimFile { role, file, header: hex(&a.header), keys: a.keys.iter().map(|k| hex(k)).collect() }
+        AnimFile { role, file, header: hex(&a.header), record: None, keys: a.keys.iter().map(|k| hex(k)).collect() }
     }
     pub fn to_anim(&self) -> Result<Anim, MoveFileError> {
         let h = unhex(&self.header).filter(|h| h.len() == HEADER_LEN).ok_or_else(|| {
@@ -97,7 +101,20 @@ impl AnimFile {
         if keys.is_empty() {
             return Err(MoveFileError::Bad(format!("role {}: no keys", self.role)));
         }
+        for (i, k) in keys.iter().enumerate() {
+            crate::pose::Key::decode(k).map_err(|e| MoveFileError::Bad(format!("role {}: key {i}: {e}", self.role)))?;
+        }
+        if let Some(r) = &self.record {
+            if unhex(r).map(|b| b.len()) != Some(RECORD_LEN) {
+                return Err(MoveFileError::Bad(format!("role {}: its record isn't {RECORD_LEN} bytes of hex", self.role)));
+            }
+        }
         Ok(Anim { header, keys })
+    }
+    /// sets the animation from an edited one (header and keys)
+    pub fn set_anim(&mut self, a: &Anim) {
+        self.header = hex(&a.header);
+        self.keys = a.keys.iter().map(|k| hex(k)).collect();
     }
 }
 
@@ -110,7 +127,9 @@ impl MoveFile {
             for (k, f) in s.files().enumerate() {
                 let a = Anim::parse(&rom.file(f)?)
                     .map_err(|e| MoveFileError::Bad(format!("animation file {f}: {e}")))?;
-                roles.push(AnimFile::from_anim(k as u32, f, &a));
+                let mut af = AnimFile::from_anim(k as u32, f, &a);
+                af.record = rom.anim_record(f).map(|r| hex(&r));
+                roles.push(af);
             }
             steps.push(StepFile { number: s.number, record: s.record.map(|r| hex(&r)), roles });
         }
@@ -140,8 +159,8 @@ impl MoveFile {
         if self.format != FORMAT {
             return Err(MoveFileError::Bad(format!("format \"{}\", not \"{FORMAT}\"", self.format)));
         }
-        if self.version != VERSION {
-            return Err(MoveFileError::Bad(format!("version {} (this editor reads {VERSION})", self.version)));
+        if self.version == 0 || self.version > VERSION {
+            return Err(MoveFileError::Bad(format!("version {} (this editor reads 1 to {VERSION})", self.version)));
         }
         if self.steps.is_empty() {
             return Err(MoveFileError::Bad("no steps".into()));
@@ -177,13 +196,21 @@ impl MoveFile {
     }
 }
 
+/// a small valid move file, for tests
+#[cfg(test)]
+pub(crate) fn tests_sample() -> MoveFile {
+    tests::sample()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn sample() -> MoveFile {
-        let mut a = vec![0x10, 0x05, 0, 0];
-        a.extend(std::iter::repeat(3u8).take(KEY_LEN * 2));
+    pub(crate) fn sample() -> MoveFile {
+        let mut a = vec![0x10, 0x05, 0, 3];
+        let k = crate::pose::Key::standing(None, 90).encode().unwrap();
+        a.extend_from_slice(&k);
+        a.extend_from_slice(&k);
         let anim = Anim::parse(&a).unwrap();
         MoveFile {
             format: FORMAT.into(),
@@ -212,6 +239,11 @@ mod tests {
     fn rejects_damaged_files() {
         let mut m = sample();
         m.steps[0].roles[1].keys[0].pop();
+        assert!(MoveFile::from_json(&m.to_json()).is_err());
+        let mut m = sample();
+        let mut k = unhex(&m.steps[0].roles[0].keys[0]).unwrap();
+        k[0] &= 0x7F; // (the hips' place taken away: the key's bones no longer fill 0x62 bytes)
+        m.steps[0].roles[0].keys[0] = hex(&k);
         assert!(MoveFile::from_json(&m.to_json()).is_err());
         let mut m = sample();
         m.version = 99;

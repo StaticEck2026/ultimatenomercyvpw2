@@ -4,11 +4,13 @@
 pub mod anim;
 pub mod movefile;
 pub mod moves;
+pub mod pose;
 pub mod rom;
 pub mod skeleton;
+pub mod install;
 
 pub use anim::Anim;
 pub use movefile::MoveFile;
-pub use moves::{Kind, Move, MoveTable};
+pub use moves::{clips, Clip, Kind, Move, MoveTable};
 pub use rom::Rom;
 pub use skeleton::Skeleton;

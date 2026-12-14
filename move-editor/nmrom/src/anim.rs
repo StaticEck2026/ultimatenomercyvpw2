@@ -1,9 +1,8 @@
-//! An animation file: a 4-byte header, then key poses of 0x62 bytes each (the game streams them two frames to a key:
-//! exe src/game/lifted.cpp, start_animation_stream). Header bytes 0-1: the stance it ends in (kind << 10) and its speed
-//! (the low 10 bits) (mod/NOTES.md); bytes 2-3 kept as they are.
-//!
-//! What the 0x62 bytes of a key hold (the bones' angles and the man's place) is not decoded yet: the editor keeps them
-//! as they are, so a move goes out and back in unchanged, and shows them raw.
+//! An animation file: a 4-byte header, then key poses of 0x62 bytes each (pose.rs: what a key holds). The game plays a
+//! key every other frame and half the way to the next one between (exe src/main/arcade_bones.cpp drive). Header bytes
+//! 0-1: the stance it ends in (kind << 10) and its speed (the low 10 bits; the game reads it x 0.3515625); bytes 2-3:
+//! its length in frames, s16 (mod src/movex.c anim_frames: the game's func_80011A54 reads it -- in the game's files it
+//! is 2 x keys less 1 to 3). Each file also has a 36-byte record in file 0x2BF (when it's struck, its sounds ...).
 
 pub const KEY_LEN: usize = 0x62;
 pub const HEADER_LEN: usize = 4;
@@ -76,9 +75,32 @@ impl Anim {
         let v = (self.end_pose() << 10) | (s & 0x3FF);
         self.header[..2].copy_from_slice(&v.to_be_bytes());
     }
-    /// frames: two a key
+    /// frames there are keys for: two a key
     pub fn frames(&self) -> usize {
         self.keys.len() * 2
+    }
+    /// the length the game plays it for (header bytes 2-3)
+    pub fn length(&self) -> i16 {
+        i16::from_be_bytes([self.header[2], self.header[3]])
+    }
+    pub fn set_length(&mut self, n: i16) {
+        self.header[2..].copy_from_slice(&n.to_be_bytes());
+    }
+    pub fn key(&self, i: usize) -> Option<crate::pose::Key> {
+        crate::pose::Key::decode(self.keys.get(i)?).ok()
+    }
+    /// a key added (`at` its place), removed, the length kept as many frames short of two a key as it was
+    pub fn insert_key(&mut self, at: usize, k: [u8; KEY_LEN]) {
+        let short = self.frames() as i16 - self.length();
+        self.keys.insert(at.min(self.keys.len()), k);
+        self.set_length(self.frames() as i16 - short);
+    }
+    pub fn remove_key(&mut self, at: usize) {
+        if self.keys.len() > 1 && at < self.keys.len() {
+            let short = self.frames() as i16 - self.length();
+            self.keys.remove(at);
+            self.set_length((self.frames() as i16 - short).max(1));
+        }
     }
 }
 
@@ -98,6 +120,11 @@ mod tests {
         a.set_end_pose(2);
         assert_eq!((a.end_pose(), a.speed()), (2, 9));
         assert_eq!(&a.header[2..], &[0xAA, 0xBB]);
+        a.set_length(5);
+        a.insert_key(1, [0u8; KEY_LEN]);
+        assert_eq!((a.keys.len(), a.length()), (4, 7));
+        a.remove_key(0);
+        assert_eq!((a.keys.len(), a.length()), (3, 5));
         assert!(Anim::parse(&d[..10]).is_err());
     }
 }

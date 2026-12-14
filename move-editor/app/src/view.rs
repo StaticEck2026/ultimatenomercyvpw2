@@ -1,6 +1,7 @@
 //! The viewport's 3D: an orbiting camera, and the editor's own stand-in figure (a plain jointed mannequin, not any of the
 //! game's wrestler models) built on the game's skeleton. Both the window and the PNG snapshots draw from this.
 
+use nmrom::skeleton::BONES;
 use nmrom::Skeleton;
 
 #[derive(Clone, Copy)]
@@ -47,6 +48,9 @@ pub struct Placement {
     pub z: f32,
     pub facing: f32,
     pub colour: [u8; 3],
+    /// his animation's own start (its first key's hips, x and z), taken off so he starts where he stands -- as the game
+    /// does when a move starts (func_80012F48)
+    pub shift: [f32; 2],
 }
 
 /// one limb of the stand-in figure: from one joint to the next, how thick
@@ -57,52 +61,93 @@ pub struct Limb {
     pub colour: [u8; 3],
 }
 
-/// The rest pose's joints, made into the viewport's world: y up, standing on the floor (y 0), about 180 tall whatever
-/// the skeleton's own units are.
-pub fn world_joints(skel: &Skeleton) -> Vec<[f32; 3]> {
-    let j = skel.rest_joints();
-    let used: Vec<&[f32; 3]> = skel.order.iter().map(|&b| &j[b]).collect();
-    if used.is_empty() {
-        return j;
+pub type Pose = [Option<[f32; 16]>; BONES];
+
+/// The bones' names, for the editor (the game has none): by where each is on the skeleton.
+pub fn bone_name(b: usize) -> &'static str {
+    match b {
+        1 => "hips",
+        2 => "waist",
+        3 => "chest",
+        4 => "neck",
+        5 => "head",
+        7 => "right thigh",
+        6 => "right shin",
+        8 => "right foot",
+        14 => "left thigh",
+        13 => "left shin",
+        15 => "left foot",
+        12 => "right shoulder",
+        11 => "right upper arm",
+        9 => "right forearm",
+        10 => "right hand",
+        19 => "left shoulder",
+        16 => "left upper arm",
+        17 => "left forearm",
+        18 => "left hand",
+        _ => "bone",
     }
-    let (mut lo, mut hi) = (f32::MAX, f32::MIN);
-    for p in &used {
-        lo = lo.min(p[1]);
-        hi = hi.max(p[1]);
-    }
-    let span = (hi - lo).max(1.0);
-    // the game's joints have y up: the feet sit lowest (about -74), the head highest; stand the feet on the mat
-    let s = 150.0 / span;
-    j.iter()
-        .map(|p| {
-            let y = p[1] - lo;
-            [p[0] * s, y * s + 20.0, p[2] * s]
-        })
-        .collect()
 }
 
-/// The figure's limbs for a man at `at`, from his joints.
-pub fn figure(skel: &Skeleton, joints: &[[f32; 3]], at: Placement) -> Vec<Limb> {
+/// a point of a man's own (the game's axes) into the scene: the game draws x the other way (func_80012130), then he is
+/// turned to face his way and put where he stands
+pub fn place(at: &Placement, p: [f32; 3]) -> [f32; 3] {
+    let (x, z) = (-(p[0] - at.shift[0]), p[2] - at.shift[1]);
     let (s, c) = at.facing.sin_cos();
-    let place = |p: [f32; 3]| [at.x + c * p[0] + s * p[2], p[1], at.z - s * p[0] + c * p[2]];
-    let mut out = Vec::new();
-    let mut top = (0usize, f32::MIN);
-    for &b in &skel.order {
-        let p = skel.bones[b].parent;
-        if joints[b][1] > top.1 {
-            top = (b, joints[b][1]);
+    [at.x + c * x + s * z, p[1], at.z - s * x + c * z]
+}
+
+/// where each bone's joint is in the scene
+pub fn joints(pose: &Pose, at: &Placement) -> [Option<[f32; 3]>; BONES] {
+    let mut out = [None; BONES];
+    for (b, m) in pose.iter().enumerate() {
+        if let Some(m) = m {
+            out[b] = Some(place(at, [m[12], m[13], m[14]]));
         }
-        if p == 0 {
-            continue;
-        }
-        out.push(Limb { a: place(joints[p]), b: place(joints[b]), radius: 7.0, colour: at.colour });
-    }
-    // a head on the highest joint, and a little below it a neck line already comes from its bone
-    if top.1 > f32::MIN {
-        let h = place(joints[top.0]);
-        out.push(Limb { a: h, b: [h[0], h[1] + 14.0, h[2]], radius: 13.0, colour: at.colour });
     }
     out
+}
+
+/// The stand-in figure's limbs: joint to joint, with a head, hands and feet of its own. `lit`: a bone drawn brighter.
+pub fn figure(pose: &Pose, at: &Placement, lit: Option<usize>) -> Vec<Limb> {
+    // (from, to, radius): each drawn as the bone `to`
+    const LINKS: [(usize, usize, f32); 18] = [
+        (1, 2, 9.0), (2, 3, 10.0), (3, 4, 9.5), (4, 5, 4.0),
+        (1, 7, 6.0), (7, 6, 6.5), (6, 8, 5.0), (1, 14, 6.0), (14, 13, 6.5), (13, 15, 5.0),
+        (4, 12, 5.0), (12, 11, 5.5), (11, 9, 4.5), (9, 10, 4.0),
+        (4, 19, 5.0), (19, 16, 5.5), (16, 17, 4.5), (17, 18, 4.0),
+    ];
+    // a bone's own end, in its own axes: the head, the feet, the hands
+    const ENDS: [(usize, [f32; 3], f32); 5] = [
+        (5, [0.0, 13.0, -1.0], 9.0),
+        (8, [0.0, -5.0, -11.0], 4.0),
+        (15, [0.0, -5.0, -11.0], 4.0),
+        (10, [0.0, -8.0, 0.0], 4.0),
+        (18, [0.0, -8.0, 0.0], 4.0),
+    ];
+    let j = joints(pose, at);
+    let colour = |b: usize| if lit == Some(b) { [255, 240, 140] } else { at.colour };
+    let mut out = Vec::new();
+    if let Some(a) = j[1] {
+        out.push(Limb { a, b: a, radius: 10.0, colour: colour(1) });
+    }
+    for (f, t, r) in LINKS {
+        if let (Some(a), Some(b)) = (j[f], j[t]) {
+            // (a limb drawn as its bone: the one turning it is the bone it starts from, but the joint picked is `t`'s)
+            out.push(Limb { a, b, radius: r, colour: colour(if f == 1 || f == 4 { t } else { f }) });
+        }
+    }
+    for (b, end, r) in ENDS {
+        if let (Some(m), Some(a)) = (&pose[b], j[b]) {
+            out.push(Limb { a, b: place(at, nmrom::pose::xform(m, end)), radius: r, colour: colour(b) });
+        }
+    }
+    out
+}
+
+/// A pose standing at rest (no move chosen yet)
+pub fn rest_pose(skel: &Skeleton) -> Pose {
+    nmrom::pose::pose(skel, &nmrom::pose::Key::standing(Some(skel), 88))
 }
 
 /// A floor grid's lines (the ring's canvas, plain).
@@ -119,20 +164,22 @@ pub fn floor_lines() -> Vec<([f32; 3], [f32; 3])> {
     v
 }
 
-/// Who's in the scene for a move: the attacker always, the opponent (and a partner in a three-man move) when asked.
-pub fn cast(roles: u32, show_opponent: bool) -> Vec<Placement> {
-    let mut v = vec![Placement { x: -45.0, z: 0.0, facing: std::f32::consts::FRAC_PI_2, colour: [214, 92, 64] }];
-    if show_opponent && roles >= 2 {
-        v.push(Placement { x: 45.0, z: 0.0, facing: -std::f32::consts::FRAC_PI_2, colour: [70, 120, 210] });
+pub const COLOURS: [[u8; 3]; 3] = [[214, 92, 64], [70, 120, 210], [200, 170, 60]];
+
+/// Where a man of a clip stands (x, z, facing): the attacker in the middle facing +z, the defender `gap` in front of
+/// him facing back, a double team's partner beside the lead. (The game places them itself; this is its usual grapple:
+/// the roots about 75 apart, face to face -- mod/NOTES.md.)
+pub fn stand(who: &str, gap: f32) -> (f32, f32, f32) {
+    match who {
+        // (a man faces -z in his own axes: the attacker is turned round to face +z, the man in front of him not)
+        "defender" | "the man" => (0.0, gap, 0.0),
+        "partner" => (-70.0, 0.0, std::f32::consts::PI),
+        _ => (0.0, 0.0, std::f32::consts::PI),
     }
-    if show_opponent && roles >= 3 {
-        v.push(Placement { x: -45.0, z: 80.0, facing: std::f32::consts::FRAC_PI_2, colour: [200, 170, 60] });
-    }
-    v
 }
 
 /// A software drawing of the scene to an RGB image (for snapshots from the command line, with no window).
-pub fn snapshot(skel: &Skeleton, cam: &Camera, cast: &[Placement], w: usize, h: usize) -> Vec<u8> {
+pub fn snapshot(cam: &Camera, men: &[(Pose, Placement)], w: usize, h: usize) -> Vec<u8> {
     let mut rgb = vec![0u8; w * h * 3];
     for px in rgb.chunks_exact_mut(3) {
         px.copy_from_slice(&[28, 30, 36]);
@@ -177,11 +224,56 @@ pub fn snapshot(skel: &Skeleton, cam: &Camera, cast: &[Placement], w: usize, h: 
     for (a, b) in floor_lines() {
         seg(a, b, 0.4, [70, 74, 86], &mut rgb, &mut zb);
     }
-    let joints = world_joints(skel);
-    for at in cast {
-        for l in figure(skel, &joints, *at) {
+    for (pose, at) in men {
+        for l in figure(pose, at, None) {
             seg(l.a, l.b, l.radius, l.colour, &mut rgb, &mut zb);
         }
     }
     rgb
+}
+
+/// one man drawn: which of the step's files he plays, who he is in the move, his pose now and where he stands
+pub struct Man {
+    pub role: usize,
+    pub who: String,
+    pub pose: Pose,
+    pub at: Placement,
+}
+
+/// the pose of an animation at a frame, as the game plays it: a key every other frame, half way to the next between
+pub fn key_at(a: &nmrom::Anim, frame: usize) -> Option<nmrom::pose::Key> {
+    let k = (frame / 2).min(a.keys.len().checked_sub(1)?);
+    let key = a.key(k)?;
+    if frame % 2 == 1 && k + 1 < a.keys.len() {
+        Some(key.blend(&a.key(k + 1)?, 0.5))
+    } else {
+        Some(key)
+    }
+}
+
+/// the frames a clip lasts: its longest man's
+pub fn clip_frames(step: &nmrom::movefile::StepFile, clip: &nmrom::Clip) -> usize {
+    clip.men
+        .iter()
+        .filter_map(|(_, r)| step.roles.get(*r))
+        .map(|r| (r.keys.len() * 2).saturating_sub(1))
+        .max()
+        .unwrap_or(0)
+}
+
+/// Everyone in a clip at a frame. `others` false: only the man `only` (the one being edited).
+pub fn scene(skel: &Skeleton, step: &nmrom::movefile::StepFile, clip: &nmrom::Clip, frame: usize, gap: f32, others: bool, only: usize) -> Vec<Man> {
+    let mut out = Vec::new();
+    for (i, (who, role)) in clip.men.iter().enumerate() {
+        if !others && *role != only {
+            continue;
+        }
+        let Some(a) = step.roles.get(*role).and_then(|r| r.to_anim().ok()) else { continue };
+        let Some(key) = key_at(&a, frame) else { continue };
+        let hips0 = a.key(0).and_then(|k| k.places()[1]).unwrap_or([0.0; 3]);
+        let (x, z, facing) = stand(who, gap);
+        let at = Placement { x, z, facing, colour: COLOURS[i % COLOURS.len()], shift: [hips0[0], hips0[2]] };
+        out.push(Man { role: *role, who: who.clone(), pose: nmrom::pose::pose(skel, &key), at });
+    }
+    out
 }
