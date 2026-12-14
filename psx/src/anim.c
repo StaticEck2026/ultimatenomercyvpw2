@@ -88,6 +88,8 @@ static const Key k_dive[] = { {P_CROUCH, 5, 110, 0, 0}, {P_DIVE, 9, 0, -600, 0},
 static const Key k_ghold[] = { {P_GHOLD, 8, 170, 0, 30}, {P_GHOLD, 14, 160, 0, 30}, {P_GHOLD, 14, 176, 0, 30} };
 /* hauling a man up off the mat */
 static const Key k_pickup[] = { {P_CROUCH, 8, 120, 0, 0}, {P_REACH, 12, 30, 0, -20}, {P_STAND, 8, 0, 0, -20} };
+/* hitting the mat: the body bounces once, then settles */
+static const Key k_landed[] = { {P_ARMS_OUT, 4, 264, 1024, 0}, {P_ARMS_OUT, 5, 296, 1024, 0}, {P_LIMP, 24, 296, 1024, 0} };
 static const Key k_dizzy[] = { {P_HIT2, 16, 10, 0, 0}, {P_LIMP, 16, 10, 0, 0} };
 
 #define A(k, loop) { k, sizeof k / sizeof k[0], loop }
@@ -98,7 +100,7 @@ const Anim anims[NANIMS] = {
 	[A_TAUNT] = A(k_taunt, 0), [A_CLOTHES] = A(k_clothes, 0), [A_ELBOWDROP] = A(k_elbow, 0), [A_HEADBUTT] = A(k_headbutt, 0),
 	[A_DIZZY] = A(k_dizzy, 1), [A_ROLL] = A(k_roll, 0), [A_REFSLAP] = A(k_refslap, 0), [A_REFOUT] = A(k_refout, 1),
 	[A_GUARD] = A(k_guard, 0), [A_CLIMB] = A(k_climb, 0), [A_PERCH] = A(k_perch, 1), [A_DIVE] = A(k_dive, 0),
-	[A_GHOLD] = A(k_ghold, 1), [A_PICKUP] = A(k_pickup, 0),
+	[A_GHOLD] = A(k_ghold, 1), [A_PICKUP] = A(k_pickup, 0), [A_LANDED] = A(k_landed, 0),
 };
 
 /* throws: attacker key, defender key, defender's pelvis from the attacker's ground point (x, y, z), his yaw */
@@ -183,13 +185,25 @@ static void lerp_pose(const Pose *a, const Pose *b, int t, int n, Pose *out) {
 	}
 }
 
+/* easing: a body speeds up out of one pose and slows into the next (smoothstep); a fall speeds up all the way down, as
+ * gravity has it (ease-in), and a rise slows at the top (ease-out). t in 0..n -> 0..n. */
+static int ease_io(int t, int n) { return t * t * (3 * n - 2 * t) / (n * n); }
+static int ease_in(int t, int n) { return t * t / n; }
+static int ease_out(int t, int n) { return n - (n - t) * (n - t) / n; }
+
 static void settle(Player *p) {
 	const Key *k = &p->k[p->key];
 	int n = k->frames ? k->frames : 1, t = p->t > n ? n : p->t;
-	lerp_pose(&p->from_pose, &poses[k->pose], t, n, &p->cur);
-	p->drop = p->from.drop + (k->drop - p->from.drop) * t / n;
-	p->pitch = p->from.pitch + (k->pitch - p->from.pitch) * t / n;
-	p->fwd = p->from.fwd + (k->fwd - p->from.fwd) * t / n;
+	int te = ease_io(t, n);
+	lerp_pose(&p->from_pose, &poses[k->pose], te, n, &p->cur);
+	/* the body's height and tilt: falling (going down, or tipping over toward the mat) speeds up */
+	int ap = k->pitch < 0 ? -k->pitch : k->pitch, fp = p->from.pitch < 0 ? -p->from.pitch : p->from.pitch;
+	int falling = k->drop > p->from.drop + 60 || ap > fp + 300;
+	int rising = k->drop + 60 < p->from.drop;
+	int tv = falling ? ease_in(t, n) : rising ? ease_out(t, n) : te;
+	p->drop = p->from.drop + (k->drop - p->from.drop) * tv / n;
+	p->pitch = p->from.pitch + (k->pitch - p->from.pitch) * tv / n;
+	p->fwd = p->from.fwd + (k->fwd - p->from.fwd) * t / n;      /* (steady along the ground) */
 }
 
 void anim_start_keys(Player *p, const Key *k, int n, int loop) {

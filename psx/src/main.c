@@ -25,7 +25,7 @@
 #define SCREEN_W 320
 #define SCREEN_H 240
 #define OT_LEN   1024
-#define PRI_LEN  (96 * 1024)
+#define PRI_LEN  (160 * 1024)
 
 typedef struct {
 	DISPENV disp;
@@ -66,6 +66,7 @@ static void video_init(void) {
 	gte_SetGeomOffset(SCREEN_W / 2, SCREEN_H / 2);
 	gte_SetGeomScreen(SCREEN_W / 2 + 40);
 	FntLoad(960, 0);
+	stage_init();
 	SetDispMask(1);
 }
 
@@ -152,6 +153,12 @@ static void camera_update(int snap) {
 
 /* ---- drawing the match ---------------------------------------------------------------------------------------------- */
 static void draw_world(int crowd_flash) {
+	{
+		int bx[2], bz[2], n = 0;
+		for (int i = 0; i < 2; i++)
+			if (!fighters[i].outside && fighters[i].state != S_ROLL) { bx[n] = fighters[i].x; bz[n] = fighters[i].z; n++; }
+		stage_bodies(n, bx, bz);
+	}
 	pri = stage_draw(buf[cur].ot, OT_LEN, pri, crowd_flash);
 	for (int i = 0; i < 2; i++) {
 		Fighter *f = &fighters[i];

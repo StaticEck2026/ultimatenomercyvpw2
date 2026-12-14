@@ -75,6 +75,10 @@ struct Fighter {
 	int hold_t;            /* frames into a hold on the mat */
 	int gy0, gy1, tn;      /* climb / dive: the ground height from, to, and the frames it takes (roll_x0.. the path) */
 	int dive_kind;         /* 0 onto a lying man, 1 into a standing one */
+	int spd;               /* running: the speed built up so far */
+	int mx, mz;            /* momentum: a slide, a stagger back from a blow (decays) */
+	int rope_t, rope_v;    /* sinking into the ropes: frames left, and his speed going in */
+	int look;              /* his head turned toward the other man */
 	Fighter *opp;
 	Root root;
 };

@@ -1,4 +1,4 @@
-/* builtin.c: the engine's own wrestlers -- original box-figure designs, so the game runs with no ROSTER.BIN at all. */
+/* builtin.c: the engine's own wrestlers -- original designs, built from rounded lofted shapes, so the game runs with no ROSTER.BIN at all. */
 #include <stdint.h>
 #include <string.h>
 #include "model.h"
@@ -71,8 +71,8 @@ static const SVECTOR PIV[NBONES] = {
 	{-44, -10, 0}, {-46, 146, 0}, {44, -10, 0}, {46, 146, 0},
 };
 
-#define MAXV 900
-#define MAXT 450
+#define MAXV 1000
+#define MAXT 1000
 static SVECTOR vbuf[3][MAXV];
 static Tri tbuf[3][MAXT];
 
@@ -113,6 +113,120 @@ static void box(Model *m, Alloc *A, int bone, RGB c, int x0, int y0, int z0, int
 	A->nv += 24; A->nt += 12;
 }
 
+/* ---- rounded shapes ------------------------------------------------------------------------------------------------ */
+/* the light, as the ROM models are lit: from above, in front, to one side (y down), 4096 = 1 */
+#define LX (-1843)
+#define LY (-3072)
+#define LZ (2048)
+
+/* a vertex's shade (128 = 1.0) from its normal (4096 = 1): ambient plus the light */
+static int shade_of(int nx, int ny, int nz) {
+	int d = (nx * LX + ny * LY + nz * LZ) >> 12;
+	if (d < 0) d = d / 4;                          /* (a little back light, so the dark side keeps its shape) */
+	int s = 70 + d * 64 / 4096;
+	return s < 36 ? 36 : s > 150 ? 150 : s;
+}
+
+/* one cross-section of a lofted shape: at height y, an ellipse rx by rz, pushed oz forward */
+typedef struct { int16_t y, rx, rz, oz; } Sec;
+enum { CAP_TOP = 1, CAP_BOTTOM = 2 };
+
+static Part *new_part(Model *m, Alloc *A, int bone, RGB c, int nv, int nt) {
+	if (m->nparts >= MAX_PARTS || A->nv + nv > MAXV || A->nt + nt > MAXT || nv > 255) return 0;
+	Part *p = &m->part[m->nparts++];
+	p->bone = bone; p->tex = 0xFF;
+	p->r = c.r; p->g = c.g; p->b = c.b;
+	p->v = A->v + A->nv; p->t = A->t + A->nt;
+	p->nv = nv; p->nt = nt;
+	memset(p->t, 0, sizeof(Tri) * nt);
+	A->nv += nv; A->nt += nt;
+	return p;
+}
+
+static void tri(Part *p, int *n, int a, int b, int c) { Tri *t = &p->t[(*n)++]; t->a = a; t->b = b; t->c = c; }
+
+/* a lofted shape round a vertical axis at (cx, cz): sections from the top (smallest y) down. Smoothly shaded; `stripe`
+ * -1 draws every side, 0 / 1 only the even / odd ones (for a striped shirt: two calls, two colours). */
+static void loft(Model *m, Alloc *A, int bone, RGB c, int cx, int cz, const Sec *s, int ns, int sides, int caps, int k16, int stripe) {
+	int nv = ns * sides + ((caps & CAP_TOP) != 0) + ((caps & CAP_BOTTOM) != 0);
+	int nside = (ns - 1) * sides;
+	if (stripe >= 0) nside = (ns - 1) * (sides / 2);
+	int nt = nside * 2 + ((caps & CAP_TOP) ? sides : 0) + ((caps & CAP_BOTTOM) ? sides : 0);
+	Part *p = new_part(m, A, bone, c, nv, nt);
+	if (!p) return;
+	const SVECTOR *pv = &PIV[bone];
+	for (int j = 0; j < ns; j++) {
+		/* the surface's slope (narrowing upward faces up a little) */
+		int up = j > 0 ? s[j - 1].rx : s[j].rx, dn = j + 1 < ns ? s[j + 1].rx : s[j].rx;
+		int dy = (j + 1 < ns ? s[j + 1].y : s[j].y) - (j > 0 ? s[j - 1].y : s[j].y);
+		int slope = dy ? (dn - up) * 4096 / dy : 0;          /* dr/dy */
+		if (slope > 4096) slope = 4096;
+		if (slope < -4096) slope = -4096;
+		for (int k = 0; k < sides; k++) {
+			int a = k * 4096 / sides + 4096 / (sides * 2);
+			int co = icos(a), si = isin(a);
+			SVECTOR *v = &p->v[j * sides + k];
+			v->vx = cx + (co * (s[j].rx * k16 / 16) >> 12) - pv->vx;
+			v->vy = s[j].y - pv->vy;
+			v->vz = cz + s[j].oz + (si * (s[j].rz * k16 / 16) >> 12) - pv->vz;
+			v->pad = shade_of(co, -slope, si);
+		}
+	}
+	int n = 0, ci = ns * sides;
+	for (int j = 0; j + 1 < ns; j++)
+		for (int k = 0; k < sides; k++) {
+			if (stripe >= 0 && (k & 1) != stripe) continue;
+			int k1 = (k + 1) % sides;
+			int a = j * sides + k, b = j * sides + k1, c2 = (j + 1) * sides + k1, d = (j + 1) * sides + k;
+			tri(p, &n, a, c2, b);
+			tri(p, &n, a, d, c2);
+		}
+	if (caps & CAP_TOP) {
+		SVECTOR *v = &p->v[ci];
+		v->vx = cx - pv->vx; v->vy = s[0].y - pv->vy; v->vz = cz + s[0].oz - pv->vz; v->pad = shade_of(0, -4096, 0);
+		for (int k = 0; k < sides; k++) tri(p, &n, ci, k, (k + 1) % sides);
+		ci++;
+	}
+	if (caps & CAP_BOTTOM) {
+		int b0 = (ns - 1) * sides;
+		SVECTOR *v = &p->v[ci];
+		v->vx = cx - pv->vx; v->vy = s[ns - 1].y - pv->vy; v->vz = cz + s[ns - 1].oz - pv->vz; v->pad = shade_of(0, 4096, 0);
+		for (int k = 0; k < sides; k++) tri(p, &n, ci, b0 + (k + 1) % sides, b0 + k);
+	}
+}
+
+/* a flat decal facing forward (+z): eyes, brows, a mouth, an emblem */
+static void plate(Model *m, Alloc *A, int bone, RGB c, int x0, int y0, int x1, int y1, int z) {
+	Part *p = new_part(m, A, bone, c, 4, 2);
+	if (!p) return;
+	const SVECTOR *pv = &PIV[bone];
+	int X[4] = { x0, x1, x1, x0 }, Y[4] = { y0, y0, y1, y1 };
+	for (int i = 0; i < 4; i++) {
+		p->v[i].vx = X[i] - pv->vx; p->v[i].vy = Y[i] - pv->vy; p->v[i].vz = z - pv->vz; p->v[i].pad = 118;
+	}
+	int n = 0;
+	tri(p, &n, 0, 1, 2);
+	tri(p, &n, 0, 2, 3);
+}
+
+#define SECS(a) a, (int)(sizeof a / sizeof a[0])
+
+/* the body, top to bottom (y down; the pelvis pivot at 0, the soles at +352: a 6'2" man stands 690 tall) */
+static const Sec S_HEAD[]  = { {-350, 16, 17, 0}, {-334, 32, 34, 0}, {-310, 33, 36, 2}, {-286, 29, 34, 5}, {-266, 17, 22, 8} };
+static const Sec S_HAIR[]  = { {-356, 22, 23, -3}, {-336, 36, 38, -4}, {-318, 37, 35, -8} };
+static const Sec S_NECK[]  = { {-272, 18, 17, -2}, {-240, 22, 20, -2} };
+static const Sec S_TORSO[] = { {-258, 34, 22, -2}, {-238, 70, 33, 0}, {-204, 70, 40, 5}, {-150, 56, 36, 4}, {-90, 50, 33, 0} };
+static const Sec S_BELT[]  = { {-104, 53, 36, 0}, {-86, 53, 36, 0} };
+static const Sec S_HIPS[]  = { {-100, 50, 33, 0}, {-30, 56, 37, -1}, {22, 50, 34, 0}, {36, 34, 25, 0} };
+static const Sec S_THIGH[] = { {-6, 31, 31, 0}, {70, 29, 29, 1}, {150, 20, 22, 2} };
+static const Sec S_KNEE[]  = { {140, 25, 26, 3}, {180, 24, 25, 4} };
+static const Sec S_BOOT[]  = { {168, 20, 21, 1}, {220, 21, 23, 0}, {330, 19, 21, 2} };
+static const Sec S_SHIN[]  = { {168, 20, 21, 1}, {220, 21, 23, 0}, {272, 18, 19, 0} };
+static const Sec S_UPARM[] = { {-248, 22, 23, 0}, {-226, 27, 27, 0}, {-170, 21, 20, 0}, {-112, 16, 16, 0} };
+static const Sec S_FORE[]  = { {-118, 16, 16, 0}, {-88, 18, 17, 1}, {-12, 12, 11, 0} };
+static const Sec S_TAPE[]  = { {-44, 14, 13, 0}, {-14, 13, 12, 0} };
+static const Sec S_HAND[]  = { {-10, 12, 10, 2}, {36, 12, 8, 3} };
+
 void builtin_model(Model *m, int which, int slot) {
 	const Design *d = which < 0 ? &referee : &designs[which % NDESIGNS];
 	Alloc A = { 0, 0, vbuf[slot], tbuf[slot] };
@@ -123,44 +237,53 @@ void builtin_model(Model *m, int which, int slot) {
 	m->weight = d->weight;
 	builtin_moves(m, which);
 	memcpy(m->pivot, PIV, sizeof PIV);
-	RGB chest = d->singlet ? d->trunks : d->stripes ? (RGB){235, 235, 235} : d->skin;
-	/* pelvis: the trunks */
-	box(m, &A, B_PELVIS, d->trunks, -W(56), -96, -W(34), W(56), 30, W(34));
-	/* chest, shoulders */
-	box(m, &A, B_CHEST, chest, -W(60), -236, -W(36), W(60), -96, W(38));
-	box(m, &A, B_CHEST, d->skin, -W(76), -244, -W(30), W(76), -206, W(30));
-	if (d->stripes)
-		for (int k = 0; k < 4; k++)
-			box(m, &A, B_CHEST, (RGB){20, 20, 20}, -W(62) + k * W(34), -234, -W(38), -W(62) + k * W(34) + W(12), -98, W(40));
-	if (d->singlet) box(m, &A, B_CHEST, d->accent, -W(20), -200, W(38), W(20), -140, W(40));
-	/* head and neck */
-	box(m, &A, B_HEAD, d->skin, -20, -262, -20, 20, -236, 20);
-	box(m, &A, B_HEAD, d->mask ? d->accent : d->skin, -34, -340, -32, 34, -258, 36);
-	if (d->mask) {
-		box(m, &A, B_HEAD, (RGB){250, 250, 250}, -24, -320, 36, -6, -306, 38);
-		box(m, &A, B_HEAD, (RGB){250, 250, 250}, 6, -320, 36, 24, -306, 38);
+	const RGB black = { 20, 20, 20 }, white = { 245, 245, 245 };
+	RGB chest = d->singlet ? d->trunks : d->skin;
+	RGB legs = d->stripes ? d->trunks : d->skin;       /* (the referee's slacks) */
+	/* the trunk */
+	if (d->stripes) {
+		loft(m, &A, B_CHEST, white, 0, 0, SECS(S_TORSO), 8, CAP_TOP, k, 0);
+		loft(m, &A, B_CHEST, black, 0, 0, SECS(S_TORSO), 8, 0, k, 1);
 	} else {
-		box(m, &A, B_HEAD, d->hair, -36, -356, -36, 36, -330, 30);
-		box(m, &A, B_HEAD, (RGB){20, 20, 20}, -20, -316, 36, -8, -308, 38);
-		box(m, &A, B_HEAD, (RGB){20, 20, 20}, 8, -316, 36, 20, -308, 38);
+		loft(m, &A, B_CHEST, chest, 0, 0, SECS(S_TORSO), 8, CAP_TOP, k, -1);
+	}
+	if (d->singlet) plate(m, &A, B_CHEST, d->accent, -W(18), -206, W(18), -170, W(44));
+	loft(m, &A, B_PELVIS, d->trunks, 0, 0, SECS(S_HIPS), 8, CAP_BOTTOM, k, -1);
+	loft(m, &A, B_PELVIS, d->stripes ? black : d->accent, 0, 0, SECS(S_BELT), 8, 0, k, -1);
+	/* the head */
+	loft(m, &A, B_HEAD, d->skin, 0, 0, SECS(S_NECK), 6, 0, 16, -1);
+	loft(m, &A, B_HEAD, d->mask ? d->accent : d->skin, 0, 0, SECS(S_HEAD), 8, CAP_TOP | CAP_BOTTOM, 16, -1);
+	if (d->mask) {
+		plate(m, &A, B_HEAD, white, -22, -318, -6, -304, 37);
+		plate(m, &A, B_HEAD, white, 6, -318, 22, -304, 37);
+		plate(m, &A, B_HEAD, d->skin, -10, -290, 10, -280, 36);           /* (the mouth hole) */
+	} else {
+		loft(m, &A, B_HEAD, d->hair, 0, 0, SECS(S_HAIR), 8, CAP_TOP, 16, -1);
+		plate(m, &A, B_HEAD, white, -19, -312, -7, -305, 37);
+		plate(m, &A, B_HEAD, white, 7, -312, 19, -305, 37);
+		plate(m, &A, B_HEAD, (RGB){30, 25, 20}, -15, -311, -10, -306, 38);
+		plate(m, &A, B_HEAD, (RGB){30, 25, 20}, 10, -311, 15, -306, 38);
+		plate(m, &A, B_HEAD, d->hair, -21, -320, -6, -316, 37);
+		plate(m, &A, B_HEAD, d->hair, 6, -320, 21, -316, 37);
+		plate(m, &A, B_HEAD, (RGB){130, 60, 50}, -10, -285, 10, -281, 38);
 	}
 	/* arms (side A at -x, side B at +x) */
-	for (int s = 0; s < 2; s++) {
-		int sg = s ? 1 : -1, up = s ? B_ARM_B_UP : B_ARM_A_UP, lo = s ? B_ARM_B_LO : B_ARM_A_LO;
-		int cx = sg * W(96);
-		box(m, &A, up, d->skin, cx - W(20), -236, -W(20), cx + W(20), -108, W(20));
-		box(m, &A, lo, d->skin, cx - W(17), -116, -W(17), cx + W(17), 0, W(17));
-		box(m, &A, lo, d->accent, cx - W(19), -40, -W(19), cx + W(19), -14, W(19));     /* wrist tape */
-		box(m, &A, lo, d->skin, cx - W(16), 0, -W(14), cx + W(16), 40, W(16));          /* fist */
+	for (int sd = 0; sd < 2; sd++) {
+		int sg = sd ? 1 : -1, up = sd ? B_ARM_B_UP : B_ARM_A_UP, lo = sd ? B_ARM_B_LO : B_ARM_A_LO;
+		loft(m, &A, up, d->skin, sg * W(94), 0, SECS(S_UPARM), 6, CAP_TOP, k, -1);
+		loft(m, &A, lo, d->skin, sg * W(97), 0, SECS(S_FORE), 6, 0, k, -1);
+		if (!d->stripes) loft(m, &A, lo, d->accent, sg * W(97), 0, SECS(S_TAPE), 6, 0, k, -1);
+		loft(m, &A, lo, d->skin, sg * W(97), 0, SECS(S_HAND), 6, CAP_BOTTOM, k, -1);
 	}
 	/* legs */
-	for (int s = 0; s < 2; s++) {
-		int sg = s ? 1 : -1, up = s ? B_LEG_B_UP : B_LEG_A_UP, lo = s ? B_LEG_B_LO : B_LEG_A_LO;
+	for (int sd = 0; sd < 2; sd++) {
+		int sg = sd ? 1 : -1, up = sd ? B_LEG_B_UP : B_LEG_A_UP, lo = sd ? B_LEG_B_LO : B_LEG_A_LO;
 		int cx = sg * W(46);
-		box(m, &A, up, d->skin, cx - W(26), 20, -W(26), cx + W(26), 150, W(26));
-		box(m, &A, lo, d->boots, cx - W(23), 140, -W(23), cx + W(23), 330, W(23));
-		box(m, &A, lo, d->boots, cx - W(23), 320, -W(23), cx + W(23), 352, W(46));     /* foot */
-		box(m, &A, lo, d->accent, cx - W(25), 150, -W(25), cx + W(25), 176, W(25));     /* knee pad */
+		loft(m, &A, up, legs, cx, 0, SECS(S_THIGH), 6, 0, k, -1);
+		if (d->stripes) loft(m, &A, lo, legs, cx, 0, SECS(S_SHIN), 6, 0, k, -1);
+		else loft(m, &A, lo, d->accent, cx, 0, SECS(S_KNEE), 6, 0, k, -1);
+		loft(m, &A, lo, d->boots, cx, 0, d->stripes ? S_BOOT + 1 : S_BOOT, d->stripes ? 2 : 3, 6, CAP_BOTTOM, k, -1);
+		box(m, &A, lo, d->boots, cx - W(19), 324, -W(20), cx + W(19), 352, W(46));     /* the foot */
 	}
 	#undef W
 }
