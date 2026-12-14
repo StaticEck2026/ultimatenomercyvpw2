@@ -1,0 +1,73 @@
+/* anim.h: poses (each bone's rotation), keyframed animations and the paired throws */
+#ifndef ANIM_H
+#define ANIM_H
+
+#include <stdint.h>
+#include "model.h"
+
+enum {
+	P_STAND, P_WALK1, P_WALK2, P_RUN1, P_RUN2,
+	P_PUNCH_WIND, P_PUNCH_HIT, P_KICK_WIND, P_KICK_HIT,
+	P_REACH, P_TIEUP, P_LIFT, P_SLAM, P_HIT, P_HIT2, P_LIMP,
+	P_KNEEL, P_CROUCH, P_STOMP_UP, P_STOMP_DOWN, P_PIN, P_TAUNT, P_CLOTHES,
+	P_TUCK, P_SIT, P_HEADBUTT, P_ARMS_OUT, P_DIVE,
+	NPOSES
+};
+
+extern const Pose poses[NPOSES];
+
+/* one keyframe of one wrestler: the pose reached at the end of `frames`, his pelvis lowered by `drop` (from standing),
+ * tilted by `pitch` (1024: lying on his back), moved `fwd` along his facing */
+typedef struct {
+	uint8_t pose, frames;
+	int16_t drop, pitch, fwd;
+} Key;
+
+typedef struct {
+	const Key *k;
+	uint8_t n;
+	uint8_t loop;
+} Anim;
+
+/* a throw: per key, the attacker's key, the defender's key and where the defender's pelvis is from the attacker's
+ * ground point (x right, y down, z ahead; in the attacker's frame) and how he is turned (yaw) */
+typedef struct {
+	Key att, def;
+	int16_t dx, dy, dz, dyaw;
+} PairKey;
+
+typedef struct {
+	const PairKey *k;
+	uint8_t n;
+	uint8_t hit_key;          /* the key whose end is the impact */
+	int16_t damage;
+	int16_t heat;
+	uint8_t att_ends_down;    /* the attacker lands down too (a suplex) */
+	const char *name;
+} Throw;
+
+enum { A_IDLE, A_WALK, A_RUN, A_PUNCH, A_KICK, A_REACH, A_TIEUP, A_HIT, A_KNOCKDOWN, A_DOWN, A_GETUP, A_STOMP, A_PIN,
+       A_TAUNT, A_CLOTHES, A_ELBOWDROP, A_HEADBUTT, A_DIZZY, NANIMS };
+extern const Anim anims[NANIMS];
+
+enum { T_SLAM, T_SUPLEX, T_DRIVER, T_DDT, NTHROWS };
+extern const Throw throws[NTHROWS];
+
+/* the state of a playing animation */
+typedef struct {
+	const Key *k;
+	int n, loop;
+	int key, t;          /* current key, frames into it */
+	Key from;            /* where the current key started */
+	Pose from_pose;
+	Pose cur;
+	int drop, pitch, fwd;
+	int done;
+} Player;
+
+void anim_start(Player *p, const Anim *a);
+void anim_start_keys(Player *p, const Key *k, int n, int loop);
+void anim_step(Player *p);
+int anim_total(const Anim *a);
+
+#endif

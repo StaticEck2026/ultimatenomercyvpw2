@@ -1,0 +1,91 @@
+# Ultimate No Mercy PS1 (work in progress)
+
+A PlayStation 1 wrestling game: a new engine written for the PS1 (PSn00bSDK, the GTE, fixed-point math), not the N64 game
+recompiled. The N64 game itself can't run on the PS1: it has half the RAM and no floating-point unit, and its GPU can't
+draw what the N64's RDP draws. The engine plays like a PS1-era wrestling game. It can use wrestlers converted from the
+player's own No Mercy ROM.
+
+**No game data is in this folder, and none is ever committed.** The disc builds and plays with the engine's own built-in
+wrestlers (six original box-figure designs). The wrestler pack, `ROSTER.BIN`, is made on the player's machine from the
+ROM they supply, like everything else in this project.
+
+## What plays now (a first playable slice)
+
+- One-fall singles match, pinfall only, in a ringside arena (mat, ropes, posts, crowd), with a camera that follows the
+  action. 1P vs CPU or 1P vs 2P.
+- Strikes (punch, kick, running clothesline), a grapple tie-up decided by mashing, throws (body slam, suplex, DDT), a
+  headbutt, the Irish whip, ground attacks (stomp, elbow drop), pins with a 1-2-3 count and button-mash kick-outs.
+- Damage and HEAT meters: a full HEAT meter unlocks the finisher (Circuit Breaker).
+- A CPU wrestler; a title screen with CPU-vs-CPU demo matches; wrestler select with a turning preview; result screen.
+- Synthesised sound effects on the SPU (impacts, rope, count, bell, crowd).
+- Up to 64 wrestlers from the player's ROM, loaded from the disc into one of two VRAM slots at the select screen.
+
+## Controls
+
+| Button | Standing | In the tie-up (mash; the last button picks the move) | Opponent down |
+|---|---|---|---|
+| D-pad | move | CIRCLE + direction: suplex | |
+| SQUARE | punch | headbutt | stomp |
+| TRIANGLE | kick | DDT | elbow drop |
+| CIRCLE | grapple | body slam | pin |
+| CROSS (hold) | run (SQUARE while running: clothesline) | Irish whip | |
+| L1 / R1 | taunt (fills HEAT) | finisher (HEAT full) | |
+
+Down or pinned: mash any button to get up or kick out. Press START on pad 2 at the select screen to join as 2P.
+
+## Building
+
+You need [PSn00bSDK](https://github.com/Lameguy64/PSn00bSDK) (built and installed), a MIPS GCC, CMake and Ninja.
+On Debian / Ubuntu, `gcc-mipsel-linux-gnu` works: the CMake script detects it and runs elf2x through
+`tools/elf2x_wrap.py`, which drops the stack header such a linker adds. The SDK's usual `mipsel-none-elf` GCC needs
+nothing extra.
+
+```
+export PSN00BSDK_LIBS=<sdk install>/lib/libpsn00b
+cmake -S psx -B psx/build -G Ninja -DCMAKE_TOOLCHAIN_FILE=$PSN00BSDK_LIBS/cmake/sdk.cmake \
+      -DPSN00BSDK_TARGET=mipsel-linux-gnu            # (or mipsel-none-elf)
+cmake --build psx/build                              # -> psx/build/unm_psx.bin + .cue
+```
+
+### The wrestlers from your ROM (optional)
+
+```
+python psx/tools/psxconv.py "<your WWF No Mercy (USA) (Rev 1) ROM>" psx/build/roster/ROSTER.BIN
+cmake -S psx -B psx/build -DUNM_ROSTER=psx/build/roster/ROSTER.BIN && cmake --build psx/build
+```
+
+The converter uses the project's own ROM readers (`tools/handlers`, `tools/romrender`). It runs the game's model
+builder on each stock wrestler's looks, puts every model part on the engine's 11-bone skeleton with pivots measured
+from that wrestler's own parts, and converts the N64 textures to 4- or 8-bit CLUT pictures. Its docstring describes the
+file format. A pack holds 64 wrestlers in about 2.7 MB of disc space and up to 45 KB of RAM each.
+
+## Testing in an emulator
+
+`test/retro_run.c` is a headless libretro frontend: it runs the disc in a PS1 core (tested with PCSX ReARMed and its
+built-in HLE BIOS, so no BIOS file is needed), presses scripted buttons and saves screenshots. Its header has the script
+format.
+
+```
+cc -O2 -o retro_run psx/test/retro_run.c -ldl -I<pcsx_rearmed>/deps/libretro-common/include
+./retro_run pcsx_rearmed_libretro.so psx/build/unm_psx.cue script.txt
+```
+
+## Layout
+
+| File | What |
+|---|---|
+| `src/main.c` | screens, frame loop, pads, camera, HUD |
+| `src/fighter.c` | the match rules: states, strikes, tie-up, throws, pins, the CPU |
+| `src/anim.c` | poses, keyframed animations, paired throw animations |
+| `src/model.c` | the model format, VRAM packing, the skeletal GTE renderer |
+| `src/builtin.c` | the built-in wrestlers |
+| `src/stage.c` | the arena |
+| `src/roster.c` | the built-in roster plus `ROSTER.BIN` read from the CD |
+| `src/sound.c` | SPU sound effects |
+| `tools/psxconv.py` | the player's ROM -> `ROSTER.BIN` |
+
+## Next steps
+
+Ring-outs and the floor; the referee; more moves per wrestler, taken from each wrestler's moveset in the ROM; tag and
+triple-threat matches; entrances and music (CD-DA / XA); per-vertex lighting with the GTE (instead of baked shading);
+memory-card saves; tuning on real hardware.

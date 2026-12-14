@@ -1,0 +1,124 @@
+/* builtin.c: the engine's own wrestlers -- original box-figure designs, so the game runs with no ROSTER.BIN at all. */
+#include <stdint.h>
+#include <string.h>
+#include "model.h"
+#include "builtin.h"
+
+typedef struct { uint8_t r, g, b; } RGB;
+
+typedef struct {
+	const char *name;
+	RGB skin, trunks, boots, hair, accent;
+	int bulk;          /* width x bulk / 16 */
+	int mask;          /* a full mask in the accent colour */
+	int singlet;       /* the trunks colour up the chest too */
+} Design;
+
+static const Design designs[] = {
+	{ "IRONCLAD",    {200,150,110}, {150, 20, 20}, { 40, 40, 40}, { 50, 30, 20}, {230,200, 40}, 18, 0, 0 },
+	{ "VOLT KANE",   {220,170,130}, { 20, 60,170}, {230,230,230}, {230,200, 80}, {250,240, 60}, 16, 0, 0 },
+	{ "EL RELAMPAGO",{180,120, 80}, { 40,140, 60}, { 40,140, 60}, { 20, 20, 20}, {240,240,240}, 14, 1, 0 },
+	{ "BIG GRIZZ",   {150, 95, 60}, { 30, 30, 30}, { 90, 50, 20}, { 30, 20, 10}, {200, 60, 20}, 21, 0, 1 },
+	{ "NOVA STAR",   {235,185,150}, {180, 40,160}, {180, 40,160}, {200, 40, 40}, {250,250,250}, 14, 0, 1 },
+	{ "THE FOREMAN", {190,140,100}, {220,120, 20}, { 60, 60, 60}, {120,120,120}, { 40, 40, 40}, 19, 0, 0 },
+};
+
+#define NDESIGNS (sizeof designs / sizeof designs[0])
+int builtin_count(void) { return NDESIGNS; }
+const char *builtin_name(int i) { return designs[i].name; }
+
+/* the rest pose's pivots (y down; the pelvis at 0, the soles at +352) */
+static const SVECTOR PIV[NBONES] = {
+	{0, 0, 0}, {0, -90, 0}, {0, -244, 0},
+	{-96, -224, 0}, {-98, -112, 0}, {96, -224, 0}, {98, -112, 0},
+	{-44, -10, 0}, {-46, 146, 0}, {44, -10, 0}, {46, 146, 0},
+};
+
+#define MAXV 600
+#define MAXT 400
+static SVECTOR vbuf[2][MAXV];
+static Tri tbuf[2][MAXT];
+
+typedef struct { int nv, nt; SVECTOR *v; Tri *t; } Alloc;
+
+/* a box on a bone; coordinates in the rest pose. Six faces, four vertices each (flat-lit per face). */
+static void box(Model *m, Alloc *A, int bone, RGB c, int x0, int y0, int z0, int x1, int y1, int z1) {
+	static const int8_t F[6][4][3] = {
+		{{0,0,1},{1,0,1},{1,1,1},{0,1,1}},   /* front  (+z) */
+		{{1,0,0},{0,0,0},{0,1,0},{1,1,0}},   /* back   (-z) */
+		{{1,0,1},{1,0,0},{1,1,0},{1,1,1}},   /* +x */
+		{{0,0,0},{0,0,1},{0,1,1},{0,1,0}},   /* -x */
+		{{0,0,0},{1,0,0},{1,0,1},{0,0,1}},   /* top    (-y) */
+		{{0,1,1},{1,1,1},{1,1,0},{0,1,0}},   /* bottom (+y) */
+	};
+	static const uint8_t SH[6] = { 140, 80, 110, 100, 150, 70 };
+	if (m->nparts >= MAX_PARTS) return;
+	Part *p = &m->part[m->nparts++];
+	p->bone = bone; p->tex = 0xFF;
+	p->r = c.r; p->g = c.g; p->b = c.b;
+	p->v = A->v + A->nv; p->t = A->t + A->nt;
+	p->nv = 24; p->nt = 12;
+	int X[2] = { x0, x1 }, Y[2] = { y0, y1 }, Z[2] = { z0, z1 };
+	for (int f = 0; f < 6; f++) {
+		for (int k = 0; k < 4; k++) {
+			SVECTOR *v = &p->v[f * 4 + k];
+			v->vx = X[F[f][k][0]] - PIV[bone].vx;
+			v->vy = Y[F[f][k][1]] - PIV[bone].vy;
+			v->vz = Z[F[f][k][2]] - PIV[bone].vz;
+			v->pad = SH[f];
+		}
+		Tri *t = &p->t[f * 2];
+		memset(t, 0, sizeof(Tri) * 2);
+		/* wound so that, seen from outside, the corners run 0 1 2 / 0 2 3 */
+		t[0].a = f * 4; t[0].b = f * 4 + 1; t[0].c = f * 4 + 2;
+		t[1].a = f * 4; t[1].b = f * 4 + 2; t[1].c = f * 4 + 3;
+	}
+	A->nv += 24; A->nt += 12;
+}
+
+void builtin_model(Model *m, int which, int slot) {
+	const Design *d = &designs[which % NDESIGNS];
+	Alloc A = { 0, 0, vbuf[slot], tbuf[slot] };
+	int k = d->bulk;
+	#define W(x) ((x) * k / 16)
+	memset(m, 0, sizeof *m);
+	m->stand_h = 352;
+	memcpy(m->pivot, PIV, sizeof PIV);
+	RGB chest = d->singlet ? d->trunks : d->skin;
+	/* pelvis: the trunks */
+	box(m, &A, B_PELVIS, d->trunks, -W(56), -96, -W(34), W(56), 30, W(34));
+	/* chest, shoulders */
+	box(m, &A, B_CHEST, chest, -W(60), -236, -W(36), W(60), -96, W(38));
+	box(m, &A, B_CHEST, d->skin, -W(76), -244, -W(30), W(76), -206, W(30));
+	if (d->singlet) box(m, &A, B_CHEST, d->accent, -W(20), -200, W(38), W(20), -140, W(40));
+	/* head and neck */
+	box(m, &A, B_HEAD, d->skin, -20, -262, -20, 20, -236, 20);
+	box(m, &A, B_HEAD, d->mask ? d->accent : d->skin, -34, -340, -32, 34, -258, 36);
+	if (d->mask) {
+		box(m, &A, B_HEAD, (RGB){250, 250, 250}, -24, -320, 36, -6, -306, 38);
+		box(m, &A, B_HEAD, (RGB){250, 250, 250}, 6, -320, 36, 24, -306, 38);
+	} else {
+		box(m, &A, B_HEAD, d->hair, -36, -356, -36, 36, -330, 30);
+		box(m, &A, B_HEAD, (RGB){20, 20, 20}, -20, -316, 36, -8, -308, 38);
+		box(m, &A, B_HEAD, (RGB){20, 20, 20}, 8, -316, 36, 20, -308, 38);
+	}
+	/* arms (side A at -x, side B at +x) */
+	for (int s = 0; s < 2; s++) {
+		int sg = s ? 1 : -1, up = s ? B_ARM_B_UP : B_ARM_A_UP, lo = s ? B_ARM_B_LO : B_ARM_A_LO;
+		int cx = sg * W(96);
+		box(m, &A, up, d->skin, cx - W(20), -236, -W(20), cx + W(20), -108, W(20));
+		box(m, &A, lo, d->skin, cx - W(17), -116, -W(17), cx + W(17), 0, W(17));
+		box(m, &A, lo, d->accent, cx - W(19), -40, -W(19), cx + W(19), -14, W(19));     /* wrist tape */
+		box(m, &A, lo, d->skin, cx - W(16), 0, -W(14), cx + W(16), 40, W(16));          /* fist */
+	}
+	/* legs */
+	for (int s = 0; s < 2; s++) {
+		int sg = s ? 1 : -1, up = s ? B_LEG_B_UP : B_LEG_A_UP, lo = s ? B_LEG_B_LO : B_LEG_A_LO;
+		int cx = sg * W(46);
+		box(m, &A, up, d->skin, cx - W(26), 20, -W(26), cx + W(26), 150, W(26));
+		box(m, &A, lo, d->boots, cx - W(23), 140, -W(23), cx + W(23), 330, W(23));
+		box(m, &A, lo, d->boots, cx - W(23), 320, -W(23), cx + W(23), 352, W(46));     /* foot */
+		box(m, &A, lo, d->accent, cx - W(25), 150, -W(25), cx + W(25), 176, W(25));     /* knee pad */
+	}
+	#undef W
+}

@@ -1,0 +1,6 @@
+# build output, and the wrestler pack made from the player's ROM: never tracked
+/build/
+ROSTER.BIN
+*.bin
+*.cue
+*.exe
