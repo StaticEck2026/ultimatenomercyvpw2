@@ -4,3 +4,4 @@ members = ["nmrom", "app"]
 
 [profile.release]
 opt-level = 3
+strip = true
