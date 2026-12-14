@@ -31,7 +31,10 @@ static const MoveDef *move_of(Fighter *f, int idx) {
 	return m;
 }
 
-static int lifts(int arc) { return arc == ARC_SLAM || arc == ARC_SUPLEX || arc == ARC_DRIVER || arc == ARC_LIFT; }
+static int lifts(int arc) {
+	return arc == ARC_SLAM || arc == ARC_SUPLEX || arc == ARC_DRIVER || arc == ARC_LIFT || arc == ARC_POWERBOMB ||
+	       arc == ARC_BELLY || arc == ARC_GERMAN || arc == ARC_POWERSLAM || arc == ARC_BACKBREAKER || arc == ARC_BEARHUG;
+}
 
 static int facing_ok(Fighter *f, Fighter *o, int tol) {
 	int d = angle_diff(angle_to(f, o), f->yaw);
@@ -120,7 +123,7 @@ void fighter_init(Fighter *f, int id, Model *m, const char *name, int x, int cpu
 }
 
 /* ---- strikes -------------------------------------------------------------------------------------------------------- */
-enum { SK_PUNCH, SK_KICK, SK_CLOTHES, SK_STOMP, SK_ELBOW, SK_HEADBUTT, SK_GMOVE };
+enum { SK_PUNCH, SK_KICK, SK_CLOTHES, SK_STOMP, SK_ELBOW, SK_HEADBUTT, SK_GMOVE, SK_KNEE, SK_CHOP };
 static const struct { int16_t range, dmg, heat, key, knock; } strike_tab[] = {
 	[SK_PUNCH]    = { 250, 22, 6, 1, 0 },
 	[SK_KICK]     = { 300, 34, 8, 1, 0 },
@@ -129,13 +132,15 @@ static const struct { int16_t range, dmg, heat, key, knock; } strike_tab[] = {
 	[SK_ELBOW]    = { 460, 60, 14, 2, 0 },
 	[SK_HEADBUTT] = { 300, 40, 9, 1, 0 },
 	[SK_GMOVE]    = { 380, 36, 8, 1, 0 },     /* a named ground strike (knee drop...) */
+	[SK_KNEE]     = { 260, 40, 9, 1, 0 },     /* clinch strikes, from the tie-up */
+	[SK_CHOP]     = { 280, 36, 10, 1, 0 },
 };
 
 static void start_strike(Fighter *f, int kind) {
-	static const uint8_t an[] = { A_PUNCH, A_KICK, A_CLOTHES, A_STOMP, A_ELBOWDROP, A_HEADBUTT, A_STOMP };
+	static const uint8_t an[] = { A_PUNCH, A_KICK, A_CLOTHES, A_STOMP, A_ELBOWDROP, A_HEADBUTT, A_STOMP, A_KNEELIFT, A_CHOP };
 	f->strike_kind = kind;
 	f->hit_done = 0;
-	if (kind != SK_HEADBUTT && kind != SK_GMOVE) f->move_power = 0;
+	if (kind != SK_HEADBUTT && kind != SK_GMOVE && kind != SK_KNEE && kind != SK_CHOP) f->move_power = 0;
 	go(f, (kind == SK_STOMP || kind == SK_ELBOW || kind == SK_GMOVE) ? S_GROUND_ATK : S_STRIKE, an[kind]);
 	sfx(SFX_WHOOSH);
 }
@@ -185,7 +190,7 @@ static void land_strike(Fighter *f) {
 		}
 		return;
 	}
-	hurt(o, power(f, (k == SK_HEADBUTT || k == SK_GMOVE) && f->move_power ? f->move_power : strike_tab[k].dmg));
+	hurt(o, power(f, (k == SK_HEADBUTT || k == SK_GMOVE || k == SK_KNEE || k == SK_CHOP) && f->move_power ? f->move_power : strike_tab[k].dmg));
 	if (k == SK_CLOTHES || k == SK_ELBOW) {
 		const MoveDef *md = move_of(f, k == SK_CLOTHES ? MV_RUN_STRIKE : MV_ELBOWDROP);
 		if (md->name[0]) banner(md->name);
@@ -242,6 +247,7 @@ static int wish_of(Fighter *f) {
 
 static void start_throw(Fighter *a, int t);
 static void start_strike(Fighter *f, int kind);
+static void start_pin(Fighter *f);
 
 /* does a wrestler's move idx to his opponent (they're together: tie-up, from behind, or running) */
 static void do_move(Fighter *w, int idx) {
@@ -258,15 +264,22 @@ static void do_move(Fighter *w, int idx) {
 	w->move_name = m->name;
 	w->move_idx = idx;
 	if (idx == MV_FINISHER) w->move_power += w->heat / 4;
-	static const uint8_t throw_of[] = { [ARC_SLAM] = T_SLAM, [ARC_SUPLEX] = T_SUPLEX, [ARC_DDT] = T_DDT, [ARC_DRIVER] = T_DRIVER,
-	                                    [ARC_LIFT] = T_LIFT, [ARC_HOLD] = T_HOLD, [ARC_TAKEDOWN] = T_TAKEDOWN };
-	if (m->arc == ARC_STRIKE || m->arc >= sizeof throw_of) {
+	static const uint8_t throw_of[NARCS] = {
+		[ARC_SLAM] = T_SLAM, [ARC_SUPLEX] = T_SUPLEX, [ARC_DDT] = T_DDT, [ARC_DRIVER] = T_DRIVER,
+		[ARC_LIFT] = T_LIFT, [ARC_HOLD] = T_HOLD, [ARC_TAKEDOWN] = T_TAKEDOWN,
+		[ARC_POWERBOMB] = T_POWERBOMB, [ARC_BELLY] = T_BELLY, [ARC_GERMAN] = T_GERMAN, [ARC_NECKBREAKER] = T_NECKBREAKER,
+		[ARC_FACEBUSTER] = T_FACEBUSTER, [ARC_STUNNER] = T_STUNNER, [ARC_FLIP] = T_FLIP, [ARC_SPEAR] = T_SPEAR,
+		[ARC_POWERSLAM] = T_POWERSLAM, [ARC_BACKBREAKER] = T_BACKBREAKER, [ARC_ROLLUP] = T_ROLLUP, [ARC_BEARHUG] = T_BEARHUG,
+	};
+	int arc = m->arc;
+	if (arc == ARC_GHOLD_SIT) arc = ARC_HOLD;           /* (a mat hold given as a standing move: the standing hold) */
+	if (arc == ARC_STRIKE || arc == ARC_KNEE || arc == ARC_CHOP || arc >= NARCS || arc == ARC_NAME) {
 		go(l, S_IDLE, A_IDLE);
-		start_strike(w, 5);                          /* (SK_HEADBUTT: the clinch strike) */
+		start_strike(w, arc == ARC_KNEE ? SK_KNEE : arc == ARC_CHOP ? SK_CHOP : SK_HEADBUTT);
 		if (m->name[0]) banner(m->name);
 		return;
 	}
-	start_throw(w, throw_of[m->arc]);
+	start_throw(w, throw_of[arc]);
 }
 
 /* is f turned away from o? */
@@ -408,6 +421,7 @@ static void throw_step(Fighter *a) {
 			} else {
 				go(a, S_IDLE, A_IDLE);
 			}
+			if (th->ends_pin && !a->outside) start_pin(a);
 			return;
 		}
 		const PairKey *pk = &th->k[a->throw_key];
@@ -438,6 +452,15 @@ static void resolve_tieup(Fighter *f) {
 	int wish = w->ai_plan;
 	/* a clear win (or the crowd behind him) gets the strong version */
 	int strong = margin >= 14 || w->heat >= 60;
+#ifdef UNM_TEST_THROW
+	/* (a test build: player one's tie-ups always end in one chosen throw) */
+	{
+		Fighter *p = f->cpu ? f->opp : f;
+		p->yaw = angle_to(p, p->opp); p->move_power = 50; p->move_name = throws[UNM_TEST_THROW].name; p->move_idx = MV_STRONG_A;
+		start_throw(p, UNM_TEST_THROW);
+		return;
+	}
+#endif
 	w->yaw = angle_to(w, l);
 	if (wish == W_WHIP) {
 		go(w, S_IDLE, A_IDLE);
@@ -568,13 +591,19 @@ static void roll_step(Fighter *f) {
 static void start_ground_hold(Fighter *f, const MoveDef *m) {
 	Fighter *o = f->opp;
 	int s = isin(o->yaw), c = icos(o->yaw);
-	f->x = o->x + (c * 170 >> 12);
-	f->z = o->z - (s * 170 >> 12);
-	f->yaw = angle_to(f, o);
+	if (m->arc == ARC_GHOLD_SIT) {
+		/* sat across him, facing the way he lies */
+		f->x = o->x; f->z = o->z;
+		f->yaw = o->yaw;
+	} else {
+		f->x = o->x + (c * 170 >> 12);
+		f->z = o->z - (s * 170 >> 12);
+		f->yaw = angle_to(f, o);
+	}
 	f->move_power = m->power ? m->power : 40;
 	f->move_name = m->name;
 	f->hold_t = 0;
-	go(f, S_SUBMIT, A_GHOLD);
+	go(f, S_SUBMIT, m->arc == ARC_GHOLD_SIT ? A_GHOLD_SIT : A_GHOLD);
 	o->state = S_SUBMITTED;
 	o->mash = 0;
 	banner(m->name[0] ? m->name : "HOLD");
@@ -605,7 +634,7 @@ static int ground_grab(Fighter *f) {
 	if (!(f->keys & (K_DOWN | K_LEFT | K_RIGHT))) return 0;
 	int legs = (f->keys & K_DOWN) != 0, face_down = o->ai_plan < 0;
 	const MoveDef *m = move_of(f, MV_GROUND_HEAD_UP + legs * 2 + face_down);
-	if (m->arc == ARC_HOLD) { start_ground_hold(f, m); return 1; }
+	if (m->arc == ARC_HOLD || m->arc == ARC_GHOLD_SIT) { start_ground_hold(f, m); return 1; }
 	f->yaw = angle_to(f, o);
 	f->move_power = m->power ? m->power : 36;
 	start_strike(f, SK_GMOVE);

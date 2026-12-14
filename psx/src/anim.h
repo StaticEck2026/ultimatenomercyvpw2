@@ -46,18 +46,23 @@ typedef struct {
 	uint8_t att_ends_down;    /* the attacker lands down too (a suplex) */
 	uint8_t def_ends_up;      /* the defender ends on his feet (a hold) */
 	uint8_t hold_key;         /* a hold: the key he is held in (escapable, damage over time) */
+	uint8_t ends_pin;         /* a roll-up: straight into a pin */
 	const char *name;
 } Throw;
 
 enum { A_IDLE, A_WALK, A_RUN, A_PUNCH, A_KICK, A_REACH, A_TIEUP, A_HIT, A_KNOCKDOWN, A_DOWN, A_GETUP, A_STOMP, A_PIN,
        A_TAUNT, A_CLOTHES, A_ELBOWDROP, A_HEADBUTT, A_DIZZY, A_ROLL, A_REFSLAP, A_REFOUT,
-       A_GUARD, A_CLIMB, A_PERCH, A_DIVE, A_GHOLD, A_PICKUP, A_LANDED, NANIMS };
+       A_GUARD, A_CLIMB, A_PERCH, A_DIVE, A_GHOLD, A_PICKUP, A_LANDED, A_KNEELIFT, A_CHOP, A_GHOLD_SIT, NANIMS };
 extern const Anim anims[NANIMS];
 
-enum { T_SLAM, T_SUPLEX, T_DRIVER, T_DDT, T_LIFT, T_TAKEDOWN, T_HOLD, NTHROWS };
+enum { T_SLAM, T_SUPLEX, T_DRIVER, T_DDT, T_LIFT, T_TAKEDOWN, T_HOLD,
+       T_POWERBOMB, T_BELLY, T_GERMAN, T_NECKBREAKER, T_FACEBUSTER, T_STUNNER, T_FLIP, T_SPEAR, T_POWERSLAM,
+       T_BACKBREAKER, T_ROLLUP, T_BEARHUG, NTHROWS };
 
 /* a move's animation kind (MoveDef.arc), and the throw that plays it */
-enum { ARC_STRIKE, ARC_SLAM, ARC_SUPLEX, ARC_DDT, ARC_DRIVER, ARC_LIFT, ARC_HOLD, ARC_TAKEDOWN, ARC_NAME };
+enum { ARC_STRIKE, ARC_SLAM, ARC_SUPLEX, ARC_DDT, ARC_DRIVER, ARC_LIFT, ARC_HOLD, ARC_TAKEDOWN, ARC_NAME,
+       ARC_POWERBOMB, ARC_BELLY, ARC_GERMAN, ARC_NECKBREAKER, ARC_FACEBUSTER, ARC_STUNNER, ARC_FLIP, ARC_SPEAR,
+       ARC_POWERSLAM, ARC_BACKBREAKER, ARC_ROLLUP, ARC_BEARHUG, ARC_KNEE, ARC_CHOP, ARC_GHOLD_SIT, NARCS };
 extern const Throw throws[NTHROWS];
 
 /* the state of a playing animation */

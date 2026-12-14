@@ -65,24 +65,41 @@ HOLD_WORDS = ("hold", "lock", "clutch", "crab", "armbar", "arm bar", "choke", "s
               "crossface", "submission", "figure", "sharpshoot", "cradle", "surfboard", "bow", "twist", "claw", "abdominal")
 NMOVES = len(MOVE_SLOTS)
 # the engine's animation kinds (psx/src/anim.h ARC_*)
-ARC_STRIKE, ARC_SLAM, ARC_SUPLEX, ARC_DDT, ARC_DRIVER, ARC_LIFT, ARC_HOLD, ARC_TAKEDOWN, ARC_NAME = range(9)
-# by words in the move's name, first match wins
+(ARC_STRIKE, ARC_SLAM, ARC_SUPLEX, ARC_DDT, ARC_DRIVER, ARC_LIFT, ARC_HOLD, ARC_TAKEDOWN, ARC_NAME,
+ ARC_POWERBOMB, ARC_BELLY, ARC_GERMAN, ARC_NECKBREAKER, ARC_FACEBUSTER, ARC_STUNNER, ARC_FLIP, ARC_SPEAR,
+ ARC_POWERSLAM, ARC_BACKBREAKER, ARC_ROLLUP, ARC_BEARHUG, ARC_KNEE, ARC_CHOP, ARC_GHOLD_SIT) = range(24)
+# generic wrestling vocabulary, most specific family first: a move goes to the engine's own motion for its family
 ARC_WORDS = [
-    (ARC_DRIVER, ("piledriver", "powerbomb", "tombstone", "driver", "pedigree")),
-    (ARC_LIFT, ("choke lift", "chokeslam", "choke slam", "press", "lift", "hanging")),
-    (ARC_DDT, ("ddt", "neck breaker", "neckbreaker", "bulldog", "face crusher", "facebuster", "face buster", "stunner",
-               "cutter", "shoulder breaker", "jawbreaker", "sitout", "russian leg sweep")),
-    (ARC_SUPLEX, ("suplex", "back drop", "backdrop", "brainbuster", "belly to belly", "german", "exploder", "toss",
-                  "throw", "hip toss", "fallaway", "samoan")),
-    (ARC_SLAM, ("slam", "spinebuster", "powerslam", "rock bottom", "rockbottom", "side", "atomic", "breaker", "bomb",
-                "manhattan", "buster")),
+    (ARC_BEARHUG, ("bear hug", "bearhug", "body squeeze")),
+    (ARC_ROLLUP, ("roll up", "rollup", "roll-up", "small package", "cradle", "pin", "school boy", "schoolboy")),
+    (ARC_POWERBOMB, ("powerbomb", "power bomb", "sitout bomb", "bomb")),
+    (ARC_DRIVER, ("piledriver", "pile driver", "driver")),
+    (ARC_GERMAN, ("german", "dragon suplex", "bridging", "release suplex", "back suplex", "back drop", "backdrop",
+                  "atomic")),
+    (ARC_BELLY, ("belly to belly", "belly-to-belly", "exploder", "overhead", "t-bone")),
+    (ARC_BACKBREAKER, ("backbreaker", "back breaker", "rib breaker", "argentine", "torture rack")),
+    (ARC_NECKBREAKER, ("neckbreaker", "neck breaker", "shoulder breaker", "russian leg sweep", "leg sweep")),
+    (ARC_FACEBUSTER, ("facebuster", "face buster", "face crusher", "bulldog", "face plant", "faceplant", "cutter")),
+    (ARC_STUNNER, ("stunner", "jawbreaker", "jaw breaker", "jaw", "sitout")),
+    (ARC_DDT, ("ddt",)),
+    (ARC_SPEAR, ("spear", "tackle", "gore", "shoulder block")),
+    (ARC_POWERSLAM, ("powerslam", "power slam", "spinebuster", "spine buster", "sidewalk", "pancake", "uranage",
+                     "side slam", "carry")),
+    (ARC_LIFT, ("choke lift", "chokeslam", "choke slam", "press", "lift", "hanging", "gorilla")),
+    (ARC_SUPLEX, ("suplex", "plex", "brainbuster", "fallaway", "samoan", "fireman")),
+    (ARC_FLIP, ("hip toss", "arm drag", "armdrag", "toss", "throw", "flip", "monkey", "headscissor", "head scissor",
+                "snapmare", "swing")),
+    (ARC_SLAM, ("slam", "buster", "drop", "breaker")),
     (ARC_HOLD, ("lock", "hold", "headlock", "sleeper", "armbar", "arm bar", "stretch", "crab", "clutch", "choke",
-                "wrench", "submission", "surfboard", "abdominal", "bear hug", "nelson")),
-    (ARC_TAKEDOWN, ("takedown", "take down", "sweep", "drag", "snapmare", "package", "cradle", "trip", "roll", "drop toe",
-                    "dragon screw", "arm drag", "shin")),
-    (ARC_STRIKE, ("punch", "kick", "knee", "elbow", "chop", "head butt", "headbutt", "rake", "club", "forearm", "smash",
-                  "slap", "bite", "strike", "uppercut", "thrust", "low blow", "boot")),
+                "wrench", "submission", "surfboard", "abdominal", "nelson", "twist")),
+    (ARC_TAKEDOWN, ("takedown", "take down", "sweep", "drag", "trip", "roll", "drop toe", "dragon screw", "shin")),
+    (ARC_KNEE, ("knee",)),
+    (ARC_CHOP, ("chop", "slap", "forearm", "clothesline", "lariat", "axe", "hammer", "club")),
+    (ARC_STRIKE, ("punch", "kick", "elbow", "head butt", "headbutt", "rake", "gouge", "smash", "bite", "strike",
+                  "uppercut", "thrust", "low blow", "boot")),
 ]
+# on the mat: sitting on him (his back bent up), or a hold from beside him
+SIT_WORDS = ("camel", "clutch", "crab", "crossface", "surfboard", "sit", "chinlock", "chin lock")
 
 def arc_of(name, slot_kind):
     n = name.lower()
@@ -121,10 +138,13 @@ def moveset_blob(slots, names):
         kind = 2 if i == 16 else (1 if 8 <= i < 16 or i in (17, 18, 19) else 0)
         arc = arc_of(name, kind) if name else 0xFF
         if 20 <= i < GROUND: arc = ARC_NAME
-        if i >= GROUND and name: arc = ARC_HOLD if any(w in name.lower() for w in HOLD_WORDS) else ARC_STRIKE
+        if i >= GROUND and name:
+            ln = name.lower()
+            arc = ARC_HOLD if any(w in ln for w in HOLD_WORDS) else ARC_STRIKE
+            if arc == ARC_HOLD and any(w in ln for w in SIT_WORDS): arc = ARC_GHOLD_SIT
         power = (30 if i < 8 else 55 if i < 16 else 110 if i == 16 else 50) if i < 20 else 0
-        if i >= GROUND: power = 44 if arc == ARC_HOLD else 36
-        if arc == ARC_DRIVER and i != 16: power += 10
+        if i >= GROUND: power = 44 if arc in (ARC_HOLD, ARC_GHOLD_SIT) else 36
+        if arc in (ARC_DRIVER, ARC_POWERBOMB) and i != 16: power += 10
         out += clean(name).encode("latin1", "replace").ljust(20, b"\0")[:20] + struct.pack("<BBH", arc, power, 0)
     return out          # (engine axes, y down: from above, in front, to one side)
 

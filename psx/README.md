@@ -29,11 +29,17 @@ ROM they supply, like everything else in this project.
   4 ft, and there's about 12 ft of floor to the barricade. Wrestlers fill the ring the way they do on TV.
 - Strikes (punch, kick, running clothesline), a grapple tie-up decided by mashing, grapples from behind and on the run,
   the Irish whip, ground attacks (stomp, elbow drop), pins with a 1-2-3 count and button-mash kick-outs.
-- Every wrestler has his own moveset of 25 moves: 8 weak and 8 strong tie-up grapples (two sets of four directions), a
-  finisher, two back grapples, a running grapple, and the names of his strikes and ground moves. A clear win of the
-  tie-up (or plenty of HEAT) gives the strong version. Each move is played by one of the engine's motions (slam,
-  suplex, DDT, driver, lift, hold, takedown, strike), chosen from its name; holds wear the victim down until he mashes
-  free. The original wrestlers each have their own finisher; ROM wrestlers carry their own moveset from the ROM.
+- Every wrestler has his own moveset of 29 moves: 8 weak and 8 strong tie-up grapples (two sets of four directions), a
+  finisher, two back grapples, a running grapple, four ground moves, and the names of his strikes. A clear win of the
+  tie-up (or plenty of HEAT) gives the strong version. Each move is played by one of the engine's own motions, one per
+  family of wrestling moves, chosen from the move's name:
+  - slam, powerslam, suplex, German suplex (bridging, from behind), belly-to-belly, backbreaker (across the knee);
+  - powerbomb, piledriver, lift (choke lift);
+  - DDT, neckbreaker, facebuster (face first), jawbreaker (a sit-out jolt), spear;
+  - hip toss / arm drag (over the hip), takedown, roll-up (straight into a pin);
+  - standing hold, bear hug, and on the mat a hold beside him or one sitting on his back;
+  - clinch strikes: headbutt, knee lift, chop.
+  Holds wear the victim down until he mashes free. The original wrestlers each have their own finisher; ROM wrestlers carry their own moveset from the ROM.
 - Damage and HEAT meters: a full HEAT meter unlocks the finisher (and fades if he sits on it for 20 seconds).
 - Counters: R1 raises a guard. Timed early, it counters a strike, reverses a grab or a running grapple into your own
   move, and catches a man diving off the top; late, it just blocks. R1 at the start of a throw can reverse it (the
@@ -94,8 +100,9 @@ cmake -S psx -B psx/build -DUNM_ROSTER=psx/build/roster/ROSTER.BIN && cmake --bu
 The converter uses the project's own ROM readers (`tools/handlers`, `tools/romrender`). It runs the game's model
 builder on each stock wrestler's looks, puts every model part on the engine's 11-bone skeleton with pivots measured
 from that wrestler's own parts, and converts the N64 textures to 4- or 8-bit CLUT pictures. It also reads each
-wrestler's moveset (25 of its 292 slots) with the move names from the game's move tables, and picks a motion for each
-move from its name. Its docstring describes the
+wrestler's moveset (29 of its 292 slots) with the move names from the game's move tables, and picks one of the engine's
+motion families for each move from generic wrestling words in its name (`ARC_WORDS` in the converter). Only names
+and slots are read: every motion is the engine's own, written from scratch. Its docstring describes the
 file format. A pack holds 64 wrestlers in about 2.7 MB of disc space and up to 45 KB of RAM each.
 
 ## Testing in an emulator
@@ -125,7 +132,6 @@ cc -O2 -o retro_run psx/test/retro_run.c -ldl -I<pcsx_rearmed>/deps/libretro-com
 
 ## Next steps
 
-Animations taken from the ROM's own move data (the engine now plays each named move with one of its eight motions);
-apron and springboard moves, corner whips; tag and
+More motion families (moonsaults, apron and springboard moves), corner whips; tag and
 triple-threat matches; entrances and music (CD-DA / XA); per-vertex lighting with the GTE (instead of baked shading);
 memory-card saves; tuning on real hardware.

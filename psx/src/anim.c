@@ -90,6 +90,11 @@ static const Key k_ghold[] = { {P_GHOLD, 8, 170, 0, 30}, {P_GHOLD, 14, 160, 0, 3
 static const Key k_pickup[] = { {P_CROUCH, 8, 120, 0, 0}, {P_REACH, 12, 30, 0, -20}, {P_STAND, 8, 0, 0, -20} };
 /* hitting the mat: the body bounces once, then settles */
 static const Key k_landed[] = { {P_ARMS_OUT, 4, 264, 1024, 0}, {P_ARMS_OUT, 5, 296, 1024, 0}, {P_LIMP, 24, 296, 1024, 0} };
+/* clinch strikes: a knee up into the gut; a chop across the chest */
+static const Key k_kneelift[] = { {P_TIEUP, 4, 20, 0, 0}, {P_STOMP_UP, 4, 10, 0, 10}, {P_STOMP_UP, 6, 10, 0, 10}, {P_STAND, 8, 0, 0, 0} };
+static const Key k_chop[] = { {P_PUNCH_WIND, 5, 6, 0, 0}, {P_CLOTHES, 4, 10, 0, 20}, {P_CLOTHES, 5, 10, 0, 20}, {P_STAND, 8, 0, 0, 0} };
+/* a hold on the mat sitting on him (a camel clutch, a crab: sitting back) */
+static const Key k_ghold_sit[] = { {P_SIT, 8, 230, 0, 0}, {P_SIT, 14, 220, -80, 0}, {P_SIT, 14, 236, -40, 0} };
 static const Key k_dizzy[] = { {P_HIT2, 16, 10, 0, 0}, {P_LIMP, 16, 10, 0, 0} };
 
 #define A(k, loop) { k, sizeof k / sizeof k[0], loop }
@@ -101,6 +106,7 @@ const Anim anims[NANIMS] = {
 	[A_DIZZY] = A(k_dizzy, 1), [A_ROLL] = A(k_roll, 0), [A_REFSLAP] = A(k_refslap, 0), [A_REFOUT] = A(k_refout, 1),
 	[A_GUARD] = A(k_guard, 0), [A_CLIMB] = A(k_climb, 0), [A_PERCH] = A(k_perch, 1), [A_DIVE] = A(k_dive, 0),
 	[A_GHOLD] = A(k_ghold, 1), [A_PICKUP] = A(k_pickup, 0), [A_LANDED] = A(k_landed, 0),
+	[A_KNEELIFT] = A(k_kneelift, 0), [A_CHOP] = A(k_chop, 0), [A_GHOLD_SIT] = A(k_ghold_sit, 1),
 };
 
 /* throws: attacker key, defender key, defender's pelvis from the attacker's ground point (x, y, z), his yaw */
@@ -165,7 +171,109 @@ static const PairKey t_hold[] = {
 	{ {P_HEADBUTT, 90, 70, 0, 0}, {P_HIT2, 90, 0, 0, 0},     0, STAND_Y + 160, 140, 2048 },
 	{ {P_STAND, 10, 0, 0, 0},  {P_HIT, 10, 0, 0, 0},         0, STAND_Y, 200, 2048 },
 };
-#define TH(k, hit, dmg, heat, down, name) { k, sizeof k / sizeof k[0], hit, dmg, heat, down, 0, 0, name }
+/* ---- more of the engine's own throws, one per family of moves (each authored here from scratch) ---------------------- */
+#define TIE { {P_TIEUP, 1, 26, 0, 0},  {P_TIEUP, 1, 26, 0, 0},  0, STAND_Y + 26, 150, 2048 }
+/* a powerbomb: bent over, hoisted up to sit on his shoulders, driven down on his back in front */
+static const PairKey t_powerbomb[] = { TIE,
+	{ {P_CROUCH, 10, 130, 0, 0}, {P_HIT2, 10, 0, -700, 0},   0, STAND_Y + 90, 110, 2048 },
+	{ {P_LIFT, 14, 0, 0, 0},     {P_SIT, 14, 0, 150, 0},     0, -610, 40, 2048 },
+	{ {P_LIFT, 12, 0, 0, 0},     {P_SIT, 12, 0, 220, 0},     0, -630, 40, 2048 },
+	{ {P_SLAM, 7, 70, 0, 0},     {P_ARMS_OUT, 7, 0, 1024, 0}, 0, -60, 230, 2048 },
+	{ {P_SLAM, 12, 70, 0, 0},    {P_LIMP, 12, 0, 1024, 0},   0, -56, 230, 2048 },
+	{ {P_STAND, 10, 0, 0, 0},    {P_LIMP, 10, 0, 1024, 0},   0, -56, 230, 2048 },
+};
+/* a belly-to-belly: hugged, and thrown over as he falls back -- low and fast, no hang at the top */
+static const PairKey t_belly[] = { TIE,
+	{ {P_TIEUP, 8, 40, 0, 0},       {P_HIT2, 8, 0, 0, 0},          0, STAND_Y + 20, 120, 2048 },
+	{ {P_ARMS_OUT, 9, 170, 520, 0}, {P_ARMS_OUT, 9, 0, -1200, 0},  0, -620, -20, 2048 },
+	{ {P_ARMS_OUT, 7, 296, 1024, 0}, {P_ARMS_OUT, 7, 0, -2900, 0}, 0, -120, -380, 2048 },
+	{ {P_ARMS_OUT, 4, 296, 1024, 0}, {P_ARMS_OUT, 4, 0, -3072, 0}, 0, -60, -400, 2048 },
+	{ {P_LIMP, 14, 296, 1024, 0},   {P_LIMP, 14, 0, -3072, 0},     0, -56, -400, 2048 },
+};
+/* a German suplex, from behind: lifted, arched back over into a bridge, dropped on his neck */
+static const PairKey t_german[] = {
+	{ {P_TIEUP, 1, 26, 0, 0},        {P_HIT, 1, 0, 0, 0},          0, STAND_Y + 10, 140, 0 },
+	{ {P_CROUCH, 8, 90, 0, 0},       {P_HIT2, 8, 0, 0, 0},         0, STAND_Y + 30, 110, 0 },
+	{ {P_ARMS_OUT, 11, 160, 600, 0}, {P_ARMS_OUT, 11, 0, 1024, 0}, 0, -580, -40, 0 },
+	{ {P_ARMS_OUT, 8, 220, 1150, 0}, {P_TUCK, 8, 0, 2048, 0},      0, -320, -380, 0 },
+	{ {P_ARMS_OUT, 16, 220, 1150, 0}, {P_TUCK, 16, 0, 2100, 0},    0, -300, -380, 0 },
+	{ {P_KNEEL, 12, 150, 0, 0},      {P_LIMP, 12, 0, 3072, 0},     0, -56, -460, 0 },
+	{ {P_STAND, 12, 0, 0, 0},        {P_LIMP, 12, 0, 3072, 0},     0, -56, -460, 0 },
+};
+/* a neckbreaker: spun round beside him, and both fall back, his neck across the shoulder */
+static const PairKey t_neckbreaker[] = { TIE,
+	{ {P_TIEUP, 8, 40, 0, 0},         {P_HIT2, 8, 0, 300, 0},       120, STAND_Y + 30, 60, 0 },
+	{ {P_ARMS_OUT, 8, 296, 1024, 0},  {P_ARMS_OUT, 8, 0, 1024, 0},  140, -60, 0, 0 },
+	{ {P_ARMS_OUT, 12, 296, 1024, 0}, {P_LIMP, 12, 0, 1024, 0},     140, -56, 0, 0 },
+	{ {P_TUCK, 10, 250, 700, 0},      {P_LIMP, 10, 0, 1024, 0},     140, -56, 0, 0 },
+	{ {P_KNEEL, 10, 150, 0, 0},       {P_LIMP, 10, 0, 1024, 0},     140, -56, 0, 0 },
+	{ {P_STAND, 10, 0, 0, 0},         {P_LIMP, 10, 0, 1024, 0},     140, -56, 0, 0 },
+};
+/* face first: bent over beside him, driven into the mat face down (a bulldog, a facebuster) */
+static const PairKey t_facebuster[] = { TIE,
+	{ {P_TIEUP, 8, 40, 0, 0},          {P_HIT2, 8, 0, -400, 0},      110, STAND_Y + 60, 70, 0 },
+	{ {P_DIVE, 7, 200, -500, 0},       {P_ARMS_OUT, 7, 0, -1024, 0}, 110, -60, 260, 0 },
+	{ {P_ARMS_OUT, 10, 296, -1024, 0}, {P_LIMP, 10, 0, -1024, 0},    110, -56, 260, 0 },
+	{ {P_KNEEL, 12, 150, 0, 0},        {P_LIMP, 12, 0, -1024, 0},    110, -56, 260, 0 },
+	{ {P_STAND, 10, 0, 0, 0},          {P_LIMP, 10, 0, -1024, 0},    110, -56, 260, 0 },
+};
+/* a jaw-breaker: he drops to a sit with the jaw on his shoulder; the jolt throws the man back onto the mat */
+static const PairKey t_stunner[] = { TIE,
+	{ {P_TIEUP, 8, 30, 0, 0}, {P_HIT2, 8, 0, -300, 0},     0, STAND_Y + 40, 130, 2048 },
+	{ {P_SIT, 6, 250, 0, 0},  {P_HIT, 6, 0, 250, 0},       0, STAND_Y + 10, 150, 2048 },
+	{ {P_SIT, 8, 250, 0, 0},  {P_ARMS_OUT, 8, 0, 800, 0},  0, -260, 290, 2048 },
+	{ {P_SIT, 8, 250, 0, 0},  {P_LIMP, 8, 0, 1024, 0},     0, -56, 340, 2048 },
+	{ {P_KNEEL, 12, 150, 0, 0}, {P_LIMP, 12, 0, 1024, 0},  0, -56, 340, 2048 },
+	{ {P_STAND, 10, 0, 0, 0}, {P_LIMP, 10, 0, 1024, 0},    0, -56, 340, 2048 },
+};
+/* over the hip: a hip toss, an arm drag -- he turns right over and lands on his back */
+static const PairKey t_flip[] = { TIE,
+	{ {P_TIEUP, 6, 60, 0, 0},  {P_HIT2, 6, 0, -200, 0},       110, STAND_Y + 30, 70, 1024 },
+	{ {P_CROUCH, 8, 110, 0, 0}, {P_ARMS_OUT, 8, 0, -1500, 0}, 120, -520, 40, 1024 },
+	{ {P_CROUCH, 7, 100, 0, 0}, {P_ARMS_OUT, 7, 0, -3072, 0}, 120, -60, 230, 1024 },
+	{ {P_STAND, 12, 0, 0, 0},  {P_LIMP, 12, 0, -3072, 0},     120, -56, 230, 1024 },
+};
+/* a spear, a tackle: driven through him, both go down, he on his back */
+static const PairKey t_spear[] = { TIE,
+	{ {P_DIVE, 5, 140, -300, 0},       {P_HIT, 5, 0, 0, 0},          0, STAND_Y, 160, 2048 },
+	{ {P_DIVE, 8, 250, -800, 0},       {P_ARMS_OUT, 8, 0, 1024, 0},  0, -60, 330, 2048 },
+	{ {P_ARMS_OUT, 10, 290, -1024, 0}, {P_LIMP, 10, 0, 1024, 0},     0, -56, 330, 2048 },
+	{ {P_KNEEL, 12, 150, 0, 0},        {P_LIMP, 12, 0, 1024, 0},     0, -56, 330, 2048 },
+	{ {P_STAND, 10, 0, 0, 0},          {P_LIMP, 10, 0, 1024, 0},     0, -56, 330, 2048 },
+};
+/* a powerslam: scooped up across the chest, and he falls forward on top of him */
+static const PairKey t_powerslam[] = { TIE,
+	{ {P_CROUCH, 10, 120, 0, 0},       {P_HIT2, 10, 0, 0, 0},        0, STAND_Y + 60, 110, 2048 },
+	{ {P_LIFT, 12, 30, 0, 0},          {P_ARMS_OUT, 12, 0, 1024, 0}, 0, -500, 70, 3072 },
+	{ {P_LIFT, 6, 30, 0, 0},           {P_ARMS_OUT, 6, 0, 1024, 0},  0, -510, 90, 3072 },
+	{ {P_DIVE, 7, 240, -700, 0},       {P_ARMS_OUT, 7, 0, 1024, 0},  0, -60, 240, 3072 },
+	{ {P_ARMS_OUT, 10, 290, -1024, 0}, {P_LIMP, 10, 0, 1024, 0},     0, -56, 240, 3072 },
+	{ {P_KNEEL, 12, 150, 0, 0},        {P_LIMP, 12, 0, 1024, 0},     0, -56, 240, 3072 },
+	{ {P_STAND, 10, 0, 0, 0},          {P_LIMP, 10, 0, 1024, 0},     0, -56, 240, 3072 },
+};
+/* a backbreaker: lifted, and dropped back-first across a knee */
+static const PairKey t_backbreaker[] = { TIE,
+	{ {P_CROUCH, 10, 120, 0, 0}, {P_HIT2, 10, 0, 0, 0},        0, STAND_Y + 60, 110, 2048 },
+	{ {P_LIFT, 12, 0, 0, 0},     {P_ARMS_OUT, 12, 0, 1024, 0}, 0, -700, 40, 1024 },
+	{ {P_KNEEL, 6, 150, 0, 0},   {P_ARMS_OUT, 6, 0, 1024, 0},  0, -250, 60, 1024 },
+	{ {P_KNEEL, 14, 150, 0, 0},  {P_LIMP, 14, 0, 1100, 0},     0, -240, 60, 1024 },
+	{ {P_STAND, 10, 0, 0, 0},    {P_LIMP, 10, 0, 1024, 0},     0, -56, 220, 1024 },
+};
+/* a roll-up: tipped over onto his back and held down for the count */
+static const PairKey t_rollup[] = { TIE,
+	{ {P_CROUCH, 6, 160, 0, 0}, {P_HIT2, 6, 0, -300, 0},      0, STAND_Y + 60, 130, 2048 },
+	{ {P_PIN, 8, 150, 0, 40},   {P_ARMS_OUT, 8, 0, 1024, 0},  0, -60, 200, 2048 },
+	{ {P_PIN, 4, 150, 0, 40},   {P_LIMP, 4, 0, 1024, 0},      0, -56, 200, 2048 },
+};
+/* a bear hug: squeezed and lifted off his feet (key 2: escapable) */
+static const PairKey t_bearhug[] = { TIE,
+	{ {P_TIEUP, 10, 30, 150, 0}, {P_HIT2, 10, 0, 0, 0},  0, STAND_Y - 70, 100, 2048 },
+	{ {P_TIEUP, 90, 36, 170, 0}, {P_LIMP, 90, 0, 0, 0},  0, STAND_Y - 80, 100, 2048 },
+	{ {P_STAND, 10, 0, 0, 0},    {P_HIT, 10, 0, 0, 0},   0, STAND_Y, 180, 2048 },
+};
+#undef TIE
+
+#define TH(k, hit, dmg, heat, down, name) { k, sizeof k / sizeof k[0], hit, dmg, heat, down, 0, 0, 0, name }
 const Throw throws[NTHROWS] = {
 	[T_SLAM]   = TH(t_slam, 4, 70, 12, 0, "BODY SLAM"),
 	[T_SUPLEX] = TH(t_suplex, 5, 95, 16, 1, "SUPLEX"),
@@ -173,7 +281,19 @@ const Throw throws[NTHROWS] = {
 	[T_DDT]    = TH(t_ddt, 3, 85, 14, 1, "SPIKE DDT"),
 	[T_LIFT]   = TH(t_lift, 4, 90, 15, 0, "CHOKE LIFT"),
 	[T_TAKEDOWN] = TH(t_takedown, 2, 40, 8, 0, "TAKEDOWN"),
-	[T_HOLD]   = { t_hold, sizeof t_hold / sizeof t_hold[0], 0xFF, 50, 10, 0, 1, 2, "HOLD" },
+	[T_HOLD]   = { t_hold, sizeof t_hold / sizeof t_hold[0], 0xFF, 50, 10, 0, 1, 2, 0, "HOLD" },
+	[T_POWERBOMB]   = TH(t_powerbomb, 4, 100, 16, 0, "POWERBOMB"),
+	[T_BELLY]       = TH(t_belly, 3, 85, 14, 1, "BELLY TO BELLY"),
+	[T_GERMAN]      = TH(t_german, 3, 95, 16, 0, "GERMAN SUPLEX"),
+	[T_NECKBREAKER] = TH(t_neckbreaker, 2, 70, 12, 0, "NECKBREAKER"),
+	[T_FACEBUSTER]  = TH(t_facebuster, 2, 75, 12, 0, "FACEBUSTER"),
+	[T_STUNNER]     = TH(t_stunner, 2, 70, 12, 0, "JAWBREAKER"),
+	[T_FLIP]        = TH(t_flip, 3, 45, 8, 0, "HIP TOSS"),
+	[T_SPEAR]       = TH(t_spear, 2, 80, 14, 0, "SPEAR"),
+	[T_POWERSLAM]   = TH(t_powerslam, 4, 85, 14, 0, "POWERSLAM"),
+	[T_BACKBREAKER] = TH(t_backbreaker, 3, 75, 12, 0, "BACKBREAKER"),
+	[T_ROLLUP]      = { t_rollup, sizeof t_rollup / sizeof t_rollup[0], 2, 20, 6, 0, 0, 0, 1, "ROLL-UP" },
+	[T_BEARHUG]     = { t_bearhug, sizeof t_bearhug / sizeof t_bearhug[0], 0xFF, 50, 10, 0, 1, 2, 0, "BEAR HUG" },
 };
 
 /* ---- the player ----------------------------------------------------------------------------------------------------- */
