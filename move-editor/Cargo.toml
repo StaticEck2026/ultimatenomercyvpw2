@@ -1,0 +1,6 @@
+[workspace]
+resolver = "2"
+members = ["nmrom", "app"]
+
+[profile.release]
+opt-level = 3

@@ -1,0 +1,7 @@
+/target
+# never commit anything taken from a ROM
+*.z64
+*.n64
+*.v64
+*.nmmove
+/exports/

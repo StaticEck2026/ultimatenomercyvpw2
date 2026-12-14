@@ -1,0 +1,9 @@
+[package]
+name = "nmrom"
+version = "0.1.0"
+edition = "2021"
+description = "Reads the moves, animations and skeleton out of the user's own WWF No Mercy ROM, and the editor's per-move files"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
