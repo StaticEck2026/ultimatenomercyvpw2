@@ -24,7 +24,7 @@ else()
 endif()
 
 psn00bsdk_add_executable(unm GPREL
-	src/main.c src/model.c src/mathx.c src/builtin.c src/anim.c src/fighter.c src/stage.c src/roster.c src/sound.c)
+	src/main.c src/model.c src/mathx.c src/builtin.c src/anim.c src/fighter.c src/stage.c src/collide.c src/roster.c src/sound.c)
 target_compile_options(unm PRIVATE -O2 -Wall -Wno-unused-function)
 
 psn00bsdk_add_cd_image(iso unm_psx iso.xml DEPENDS unm system.cnf "${CMAKE_CURRENT_BINARY_DIR}/ROSTER.BIN")

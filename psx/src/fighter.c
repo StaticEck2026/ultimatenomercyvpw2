@@ -7,13 +7,13 @@
 #include "sound.h"
 #include "builtin.h"
 #include "stage.h"
+#include "collide.h"
 
 MatchState match;
 Referee ref;
 
 #define WALK_SPEED   15
 #define RUN_SPEED    40
-#define BODY_GAP     170
 #define EDGE         (RING_HALF - 90)
 
 static int dist_to(Fighter *f, Fighter *o) {
@@ -450,6 +450,9 @@ static void resolve_tieup(Fighter *f) {
 	Fighter *w = gf >= go_ ? f : o, *l = w->opp;
 	int margin = gf >= go_ ? gf - go_ : go_ - gf;
 	int wish = w->ai_plan;
+#ifdef UNM_TEST_WHIP
+	w = f->cpu ? o : f; l = w->opp; wish = W_WHIP;      /* (a test build: player one always whips) */
+#endif
 	/* a clear win (or the crowd behind him) gets the strong version */
 	int strong = margin >= 14 || w->heat >= 60;
 #ifdef UNM_TEST_THROW
@@ -811,6 +814,7 @@ static void control(Fighter *f) {
 }
 
 static void run_step(Fighter *f, int forced) {
+	if (f->outside) { f->x += f->vx; f->z += f->vz; return; }    /* (no ropes on the floor: he runs till he hits something) */
 	/* into the ropes: they give (he sinks in, slowing), then fling him back a little faster than he came */
 	if (f->rope_t) {
 		int ax = (f->x > EDGE || f->x < -EDGE);
@@ -1041,7 +1045,39 @@ void fighter_update(Fighter *f) {
 	}
 }
 
-/* keeps them apart, inside the ropes */
+/* a body's radius, by his weight (a 240 lb man: 85) */
+static int body_r(Fighter *f) { int r = 85 + (f->weight - 240) / 12; return r < 66 ? 66 : r > 104 ? 104 : r; }
+#define WALL_R  60        /* (against the arena's solids: his trunk, not his reach) */
+
+/* he hits something solid on the floor at speed: a crash */
+static void crash(Fighter *f, const Contact *c, int speed) {
+	static const char *const what[] = { 0, "INTO THE BARRICADE!", "INTO THE APRON!", "INTO THE RING POST!", "INTO THE STEEL STEPS!", "INTO THE TABLE!" };
+	int hard = c->kind == HIT_POST || c->kind == HIT_STEPS;
+	hurt(f, power(f->opp, (hard ? 46 : 32) + speed));
+	add_heat(f->opp, hard ? 12 : 8);
+	f->yaw = iatan2(-c->nx, -c->nz);                /* (facing what he hit: he falls back off it) */
+	f->vx = f->vz = f->mx = f->mz = 0;
+	go(f, S_KNOCKDOWN, A_KNOCKDOWN);
+	banner(what[c->kind]);
+	match.shake = hard ? 10 : 7;
+	sfx(SFX_SLAM);
+}
+
+/* the floor: pushes him out of whatever he walked into, and takes away the part of his speed going into it (so he
+ * slides along it); thrown into it hard, he crashes */
+static void floor_collide(Fighter *f) {
+	Contact c;
+	if (!collide_body(&f->x, &f->z, f->gy, WALL_R, 690, &c)) return;
+	int into = -((f->vx + f->mx) * c.nx + (f->vz + f->mz) * c.nz) >> 12;     /* (his speed into it) */
+	if (into <= 0) return;
+	if (f->state == S_WHIPPED && into >= 16) { crash(f, &c, into); return; }
+	int v1 = -(f->vx * c.nx + f->vz * c.nz) >> 12, m1 = -(f->mx * c.nx + f->mz * c.nz) >> 12;
+	if (v1 > 0) { f->vx += c.nx * v1 >> 12; f->vz += c.nz * v1 >> 12; }
+	if (m1 > 0) { f->mx += c.nx * m1 >> 12; f->mz += c.nz * m1 >> 12; }
+	if (f->state == S_WHIPPED) { f->vx = f->vz = 0; go(f, S_IDLE, A_IDLE); }
+}
+
+/* keeps them apart: inside the ropes, out of the arena's solids, and out of each other */
 void fighters_separate(Fighter *a, Fighter *b) {
 	for (int i = 0; i < 2; i++) {
 		Fighter *f = i ? b : a;
@@ -1053,26 +1089,20 @@ void fighters_separate(Fighter *a, Fighter *b) {
 			if (f->z > e) f->z = e;
 			if (f->z < -e) f->z = -e;
 		} else {
-			const int out = APRON_EDGE + 60;
-			int ax = f->x < 0 ? -f->x : f->x, az = f->z < 0 ? -f->z : f->z;
-			if (ax < out && az < out) {                 /* (against the apron: out to the nearer side) */
-				if (out - ax < out - az) f->x = f->x < 0 ? -out : out;
-				else f->z = f->z < 0 ? -out : out;
-			}
-			if (f->x > FLOOR_HALF) f->x = FLOOR_HALF;
-			if (f->x < -FLOOR_HALF) f->x = -FLOOR_HALF;
-			if (f->z > FLOOR_HALF) f->z = FLOOR_HALF;
-			if (f->z < -FLOOR_HALF) f->z = -FLOOR_HALF;
+			floor_collide(f);
 		}
 	}
 	if (!upright(a) || !upright(b) || !same_level(a, b)) return;
-	int dx = b->x - a->x, dz = b->z - a->z;
+	int dx = b->x - a->x, dz = b->z - a->z, gap = body_r(a) + body_r(b);
+	if (dx >= gap || dx <= -gap || dz >= gap || dz <= -gap) return;
 	int d = isqrt32(dx * dx + dz * dz);
-	if (d >= BODY_GAP) return;
+	if (d >= gap) return;
 	if (d == 0) { dx = 1; d = 1; }
-	int push = (BODY_GAP - d) / 2 + 1;
-	a->x -= dx * push / d; a->z -= dz * push / d;
-	b->x += dx * push / d; b->z += dz * push / d;
+	/* the overlap, shared by weight: the lighter man gives more ground */
+	int over = gap - d + 1, wa = a->weight + 100, wb = b->weight + 100;
+	int pa = over * wb / (wa + wb), pb = over - pa;
+	a->x -= dx * pa / d; a->z -= dz * pa / d;
+	b->x += dx * pb / d; b->z += dz * pb / d;
 }
 
 void fighter_pose_root(Fighter *f) {

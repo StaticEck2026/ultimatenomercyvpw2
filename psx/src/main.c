@@ -17,6 +17,7 @@
 #include "anim.h"
 #include "fighter.h"
 #include "stage.h"
+#include "collide.h"
 #include "roster.h"
 #include "sound.h"
 #include "mathx.h"
@@ -67,6 +68,7 @@ static void video_init(void) {
 	gte_SetGeomScreen(SCREEN_W / 2 + 40);
 	FntLoad(960, 0);
 	stage_init();
+	collide_init();
 	SetDispMask(1);
 }
 
@@ -249,6 +251,14 @@ static void start_match(void) {
 	memset(&match, 0, sizeof match);
 	fighter_init(&fighters[0], 0, &models[0], roster_name(pick[0]), -500, demo, models[0].weight);
 	fighter_init(&fighters[1], 1, &models[1], roster_name(pick[1]), 500, demo || !p2_human, models[1].weight);
+#ifdef UNM_TEST_FLOOR
+	/* (a test build: both start on the floor by the steel steps, player one west of the CPU, facing him) */
+	for (int i = 0; i < 2; i++) {
+		fighters[i].outside = 1; fighters[i].gy = FLOOR_Y;
+		fighters[i].x = i ? -1960 : -2160; fighters[i].z = -1080;
+		fighters[i].yaw = i ? 3072 : 1024;
+	}
+#endif
 	memset(&ref, 0, sizeof ref);
 	ref.model = &ref_model;
 	ref.x = 0; ref.z = 700;

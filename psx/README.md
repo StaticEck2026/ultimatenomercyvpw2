@@ -54,6 +54,13 @@ ROM they supply, like everything else in this project.
 - The turnbuckle: in a corner, CROSS climbs; from the top, any attack button dives: a splash onto a lying man, a
   crossbody into a standing one, a crash onto the mat if he moved. A strike knocks a man off the top.
 - A CPU wrestler; a title screen with CPU-vs-CPU demo matches; wrestler select with a turning preview; result screen.
+- Collision (`src/collide.c`): the arena's solid things -- the apron, the corner posts, the steel steps, the announce
+  table and the barricade -- are boxes and round posts, each over a range of heights, built from the same layout numbers
+  the drawing uses (`src/arena.h`), so what you see is what you bump into. Each wrestler is an upright cylinder; the
+  floor is cut into an 8 x 8 grid of zones and a wrestler only tests the solids listed in his zone. Walking into
+  something pushes him out the shortest way, so he slides along it; whipped into it at speed on the floor he crashes
+  (INTO THE STEEL STEPS!, the ring post, the barricade...: damage, HEAT for the man who whipped him). Two wrestlers push
+  each other apart by weight: the lighter man gives more ground.
 - Ring-outs: push against the ropes to roll out to the floor, against the apron to roll back in. Fighting continues on
   the floor (no pins there); the referee counts to 10 from the ropes, and a count-out (or a double count-out) ends it.
 - A referee (an original striped-shirt figure) who follows the action and has to get down beside a pin before he counts.

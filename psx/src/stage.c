@@ -9,13 +9,9 @@
 #include "model.h"
 #include "fighter.h"
 #include "mathx.h"
+#include "arena.h"
 
-#define MAT_Y     0
-#define RH        (RING_HALF + 40)      /* the posts */
-#define APRON     APRON_EDGE
 #define APRON_Y   FLOOR_Y
-#define POST_TOP  (-520)                /* 1.42 m above the mat */
-#define POST_AT   (APRON - 40)          /* the posts: at the corners of the apron */
 #ifndef SKIRT_CULL
 #define SKIRT_CULL (-1)
 #endif
@@ -321,8 +317,6 @@ static char *crowd(char *pri, uint32_t *ot, int side, int from, int to, int dist
 	return pri;
 }
 
-#define BARRIER   (FLOOR_HALF + 40)
-#define RAMP_W    300                     /* the entrance ramp's half-width */
 #define SET_X     (FLOOR_HALF + 1500)     /* the entrance stage's front edge */
 #define SET_Y     (FLOOR_Y - 300)         /* its deck */
 
@@ -398,7 +392,7 @@ char *stage_draw(uint32_t *ot, int ot_len, char *pri, int flash) {
 			int lo = seg ? RAMP_W : -BARRIER, hi = seg ? BARRIER : -RAMP_W;
 			if (s != 1) { if (seg) continue; lo = -BARRIER; hi = BARRIER; }
 			SVECTOR a, b, c, d;
-			int top = APRON_Y - 300;
+			int top = APRON_Y - BARRIER_H;
 			if (s == 0) { a = (SVECTOR){lo, top, BARRIER}; b = (SVECTOR){hi, top, BARRIER}; }
 			else if (s == 1) { a = (SVECTOR){BARRIER, top, lo}; b = (SVECTOR){BARRIER, top, hi}; }
 			else if (s == 2) { a = (SVECTOR){lo, top, -BARRIER}; b = (SVECTOR){hi, top, -BARRIER}; }
@@ -442,19 +436,19 @@ char *stage_draw(uint32_t *ot, int ot_len, char *pri, int flash) {
 		}
 	}
 	/* the announce table, ringside on the left, and the steel steps at two corners */
-	pri = box(pri, ot, -APRON - 900, APRON_Y - 280, -600, -APRON - 520, APRON_Y, 600, 20, 22, 40);
-	pri = box(pri, ot, -APRON - 880, APRON_Y - 300, -580, -APRON - 540, APRON_Y - 280, 580, 120, 110, 100);
+	pri = box(pri, ot, -TABLE_X1, APRON_Y - TABLE_H + 20, -TABLE_HZ, -TABLE_X0, APRON_Y, TABLE_HZ, 20, 22, 40);
+	pri = box(pri, ot, -TABLE_X1 + 20, APRON_Y - TABLE_H, -TABLE_HZ + 20, -TABLE_X0 - 20, APRON_Y - TABLE_H + 20, TABLE_HZ - 20, 120, 110, 100);
 	for (int i = 0; i < 2; i++) {
 		int z = i ? 220 : -340;
 		pri = box(pri, ot, -APRON - 820, APRON_Y - 420, z, -APRON - 800, APRON_Y - 300, z + 120, 30, 30, 34);   /* monitors */
 	}
 	for (int c = 0; c < 2; c++) {
 		int sx = c ? 1 : -1, sz = c ? 1 : -1;
-		int x0 = sx * (APRON + 10), z0 = sz * (APRON - 420);
+		int x0 = sx * (APRON + STEPS_OUT), z0 = sz * STEPS_Z0;
 		for (int k = 0; k < 3; k++) {
-			int depth = 300 - k * 100, h = APRON_Y - (k + 1) * (APRON_Y / 3);
+			int depth = STEPS_DEPTH - k * (STEPS_DEPTH / 3), h = APRON_Y - (k + 1) * (APRON_Y / 3);
 			int xa = x0, xb = x0 + sx * depth;
-			pri = box(pri, ot, xa < xb ? xa : xb, h, z0 < 0 ? z0 - 320 : z0, xa < xb ? xb : xa, APRON_Y - k * (APRON_Y / 3), z0 < 0 ? z0 : z0 + 320, 120, 122, 130);
+			pri = box(pri, ot, xa < xb ? xa : xb, h, z0 < 0 ? z0 - STEPS_W : z0, xa < xb ? xb : xa, APRON_Y - k * (APRON_Y / 3), z0 < 0 ? z0 : z0 + STEPS_W, 120, 122, 130);
 		}
 	}
 	/* the corners: a round steel post at each corner of the apron, padded from the apron up; three turnbuckles hooked
