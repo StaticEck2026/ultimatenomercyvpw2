@@ -71,7 +71,7 @@ NMOVES = len(MOVE_SLOTS)
 # generic wrestling vocabulary, most specific family first: a move goes to the engine's own motion for its family
 ARC_WORDS = [
     (ARC_BEARHUG, ("bear hug", "bearhug", "body squeeze")),
-    (ARC_ROLLUP, ("roll up", "rollup", "roll-up", "small package", "cradle", "pin", "school boy", "schoolboy")),
+    (ARC_ROLLUP, ("roll up", "rollup", "roll-up", "small package", "cradle", " pin ", "school boy", "schoolboy")),
     (ARC_POWERBOMB, ("powerbomb", "power bomb", "sitout bomb", "bomb")),
     (ARC_DRIVER, ("piledriver", "pile driver", "driver")),
     (ARC_GERMAN, ("german", "dragon suplex", "bridging", "release suplex", "back suplex", "back drop", "backdrop",
@@ -102,7 +102,7 @@ ARC_WORDS = [
 SIT_WORDS = ("camel", "clutch", "crab", "crossface", "surfboard", "sit", "chinlock", "chin lock")
 
 def arc_of(name, slot_kind):
-    n = name.lower()
+    n = " %s " % " ".join(name.lower().replace("-", " ").split())    # (padded: " pin " is the word alone)
     for arc, words in ARC_WORDS:
         if any(w in n for w in words): return arc
     return {0: ARC_STRIKE, 1: ARC_SLAM, 2: ARC_DRIVER}.get(slot_kind, ARC_SLAM)
