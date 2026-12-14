@@ -10,9 +10,10 @@
 #include "mathx.h"
 
 #define MAT_Y     0
-#define RH        (RING_HALF + 60)      /* the posts */
-#define APRON     (RING_HALF + 180)
-#define APRON_Y   260
+#define RH        (RING_HALF + 40)      /* the posts */
+#define APRON     APRON_EDGE
+#define APRON_Y   FLOOR_Y
+#define POST_TOP  (-520)                /* 1.42 m above the mat */
 
 static int ot_len_;
 
@@ -112,14 +113,14 @@ char *stage_draw(uint32_t *ot, int ot_len, char *pri, int flash) {
 	}
 	/* the floor */
 	{
-		const int F = 3600;
+		const int F = FLOOR_HALF + 1400;
 		SVECTOR a = { -F, APRON_Y, F }, b = { F, APRON_Y, F }, c = { F, APRON_Y, -F }, d = { -F, APRON_Y, -F };
 		pri = grid(pri, ot, &a, &b, &c, &d, 8, 8, 40, 36, 34, 1, 40);
 	}
 	/* the barricade and the crowd: tiers rising away on three sides */
 	for (int side = 0; side < 3; side++) {
 		for (int tier = 0; tier < 4; tier++) {
-			int dist = 2600 + tier * 300, y0 = APRON_Y - 120 - tier * 220, y1 = y0 + 220 + (tier ? 0 : 120);
+			int dist = FLOOR_HALF + 100 + tier * 300, y0 = APRON_Y - 120 - tier * 220, y1 = y0 + 220 + (tier ? 0 : 120);
 			SVECTOR a, b;
 			if (side == 0) { a = (SVECTOR){-dist, y0, dist}; b = (SVECTOR){dist, y0, dist}; }
 			else if (side == 1) { a = (SVECTOR){dist, y0, dist}; b = (SVECTOR){dist, y0, -dist}; }
@@ -139,15 +140,15 @@ char *stage_draw(uint32_t *ot, int ot_len, char *pri, int flash) {
 	/* posts and turnbuckles */
 	for (int i = 0; i < 4; i++) {
 		int x = (i & 1) ? RH : -RH, z = (i & 2) ? RH : -RH;
-		pri = box(pri, ot, x - 22, -600, z - 22, x + 22, APRON_Y, z + 22, 180, 180, 190);
+		pri = box(pri, ot, x - 22, POST_TOP, z - 22, x + 22, APRON_Y, z + 22, 180, 180, 190);
 		for (int k = 0; k < 3; k++) {
-			int y = -230 - k * 150;
+			int y = ROPE_Y(k);
 			pri = box(pri, ot, x - 30, y - 30, z - 30, x + 30, y + 30, z + 30, i == 0 ? 200 : 40, 40, i == 0 ? 40 : 200);
 		}
 	}
 	/* ropes */
 	for (int k = 0; k < 3; k++) {
-		int y = -230 - k * 150;
+		int y = ROPE_Y(k);
 		int r = k == 1 ? 230 : 200, g = k == 1 ? 230 : 40, b = k == 1 ? 230 : 40;
 		pri = rope(pri, ot, -RH, -RH, RH, -RH, y, r, g, b);
 		pri = rope(pri, ot, RH, -RH, RH, RH, y, r, g, b);

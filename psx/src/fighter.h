@@ -6,10 +6,15 @@
 #include "model.h"
 #include "anim.h"
 
-#define RING_HALF   1200      /* the ropes' inner edge, from the centre */
-#define APRON_EDGE  1380      /* the apron's outer edge */
-#define FLOOR_Y     260       /* the floor, below the mat */
-#define FLOOR_HALF  2300      /* the barricade */
+/* Real-life scale: 1 m = 367 units, so a 1.88 m (6'2") wrestler stands 690 tall. The ring is a standard 20 ft (6.1 m)
+ * inside the ropes, with a 2 ft apron, the mat 4 ft above the floor, ropes at 2, 3 and 4 ft, and about 12 ft (3.7 m)
+ * of floor between the apron and the barricade. */
+#define UNITS_PER_M 367
+#define RING_HALF   1120      /* the ropes' inner edge, from the centre: 3.05 m */
+#define APRON_EDGE  (RING_HALF + 220)   /* the apron's outer edge: 0.6 m past the ropes */
+#define FLOOR_Y     448       /* the floor, below the mat: 1.22 m */
+#define FLOOR_HALF  (APRON_EDGE + 1340) /* the barricade */
+#define ROPE_Y(k)   (-224 - (k) * 112)   /* the three ropes' heights: 0.61, 0.91, 1.22 m */
 
 enum {
 	S_IDLE, S_WALK, S_RUN, S_STRIKE, S_REACH, S_TIEUP, S_TIED, S_THROW, S_THROWN, S_HIT, S_KNOCKDOWN, S_DOWN, S_GETUP,

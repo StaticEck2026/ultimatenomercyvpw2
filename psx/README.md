@@ -13,6 +13,9 @@ ROM they supply, like everything else in this project.
 
 - One-fall singles match, pinfall only, in a ringside arena (mat, ropes, posts, crowd), with a camera that follows the
   action. 1P vs CPU or 1P vs 2P.
+- Real-life proportions: everything is built to one scale (1 m = 367 units, a 6'2" wrestler stands 690 tall). The
+  ring is a standard 20 ft inside the ropes with a 2 ft apron; the mat is 4 ft off the floor, the ropes are at 2, 3 and
+  4 ft, and there's about 12 ft of floor to the barricade. Wrestlers fill the ring the way they do on TV.
 - Strikes (punch, kick, running clothesline), a grapple tie-up decided by mashing, grapples from behind and on the run,
   the Irish whip, ground attacks (stomp, elbow drop), pins with a 1-2-3 count and button-mash kick-outs.
 - Every wrestler has his own moveset of 25 moves: 8 weak and 8 strong tie-up grapples (two sets of four directions), a
