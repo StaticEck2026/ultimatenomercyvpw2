@@ -12,6 +12,8 @@ move-editor export-move <rom> <number> <out.nmmove>
 move-editor export-all <rom> <folder>         every move, one .nmmove file each, and index.json
 move-editor export-anims <rom> <folder>       every animation file (.bin as the game has it) and index.json
 move-editor export-skeleton <rom> <out.json>  the 19 bones: order, parents, rest joints
+move-editor export-poses <rom> <folder>       every animation's positioning as JSON: each key's bone angles, places and
+                                              joint positions (poses_XXXXX.json), and index.json (the skeleton, the moves)
 move-editor verify <rom>                      decodes and re-encodes every key of every animation: all must come back the same
 move-editor check <file.nmmove>               reads a move file and checks every part of it
 move-editor import <file.nmmove> <folder>     checks it, then puts it in <folder> (the game's custom moves) by its number
@@ -46,6 +48,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
             for n in i.notes {
                 println!("note: {n}");
             }
+            Ok(())
+        }
+        "export-poses" => {
+            let n = export_poses(&open(a(1)?)?, Path::new(a(2)?))?;
+            println!("{n} animations' positioning written");
             Ok(())
         }
         "verify" => verify(&open(a(1)?)?),
@@ -152,6 +159,87 @@ pub fn export_anims(rom: &Rom, dir: &Path) -> Result<usize, String> {
     }
     std::fs::write(dir.join("index.json"), serde_json::to_string_pretty(&index).unwrap()).map_err(|e| e.to_string())?;
     Ok(n)
+}
+
+/// One animation's positioning as JSON: its header, and each key's bones -- the three angles (degrees), the place the
+/// key gives (the hips' new place, the six stepped bones' places, in units), and every joint's position as the game
+/// builds the skeleton from them (the man's own axes: y up, he faces -z, the hips' place as the key has it).
+pub fn pose_json(sk: &Skeleton, f: u32, a: &Anim, moves: &[u32], record: Option<String>) -> Result<serde_json::Value, String> {
+    use nmrom::pose::{pose, Key, Place};
+    let r3 = |v: f32| (v as f64 * 1000.0).round() / 1000.0;
+    let mut keys = Vec::with_capacity(a.keys.len());
+    for (i, raw) in a.keys.iter().enumerate() {
+        let k = Key::decode(raw).map_err(|e| format!("file {f} key {i}: {e}"))?;
+        let places = k.places();
+        let m = pose(sk, &k);
+        let mut bones = serde_json::Map::new();
+        for b in 1..nmrom::skeleton::BONES {
+            let mut o = serde_json::Map::new();
+            o.insert("angles".into(), serde_json::json!(k.bones[b].angle.map(|x| x as f64 * 0.3515625)));
+            if let Some(p) = places[b] {
+                o.insert("place".into(), serde_json::json!(p.map(|v| v as f64)));
+                o.insert("place_kind".into(), serde_json::json!(if matches!(k.bones[b].place, Place::New(_)) { "new" } else { "step" }));
+            }
+            if let Some(mm) = &m[b] {
+                o.insert("joint".into(), serde_json::json!([r3(mm[12]), r3(mm[13]), r3(mm[14])]));
+            }
+            bones.insert(b.to_string(), serde_json::Value::Object(o));
+        }
+        keys.push(serde_json::json!({ "key": i, "frame": 2 * i, "bones": bones }));
+    }
+    Ok(serde_json::json!({
+        "file": f,
+        "end_pose": a.end_pose(),
+        "speed": a.speed(),
+        "length": a.length(),
+        "record": record,
+        "moves": moves,
+        "keys": keys,
+    }))
+}
+
+/// Every animation's positioning, one JSON file each (poses_XXXXX.json), and index.json: the skeleton (bones, names,
+/// parents, rest offsets), how to read the files, and every animation with the moves that use it.
+pub fn export_poses(rom: &Rom, dir: &Path) -> Result<usize, String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let sk = Skeleton::read(rom);
+    let t = MoveTable::read(rom).map_err(|e| e.to_string())?;
+    let mut users: std::collections::HashMap<u32, Vec<u32>> = Default::default();
+    for m in &t.moves {
+        for s in &m.steps {
+            for f in s.files() {
+                users.entry(f).or_default().push(s.number);
+            }
+        }
+    }
+    let mut index = Vec::new();
+    for f in FIRST_ANIM_FILE..FIRST_ANIM_FILE + ANIM_FILE_COUNT {
+        let a = Anim::parse(&rom.file(f).map_err(|e| e.to_string())?).map_err(|e| format!("animation file {f}: {e}"))?;
+        let moves = users.get(&f).cloned().unwrap_or_default();
+        let j = pose_json(&sk, f, &a, &moves, rom.anim_record(f).map(|r| nmrom::movefile::hex(&r)))?;
+        let name = format!("poses_{f:05}.json");
+        std::fs::write(dir.join(&name), serde_json::to_string(&j).unwrap()).map_err(|e| e.to_string())?;
+        index.push(serde_json::json!({ "file": f, "json": name, "keys": a.keys.len(), "length": a.length(), "moves": moves }));
+    }
+    let bones: Vec<serde_json::Value> = sk.bones.iter().skip(1).map(|b| serde_json::json!({
+        "bone": b.index, "name": crate::view::bone_name(b.index), "parent": b.parent, "rest_offset": [b.rest[0], b.rest[1]],
+        "placed_by_key": b.parent == 0 })).collect();
+    let about = serde_json::json!({
+        "format": "unm-poses", "version": 1, "game": rom.title,
+        "how_to_read": {
+            "keys": "one a key; the game plays a key every other frame (frame = 2 x key) and half way to the next key between",
+            "angles": "each bone's three angles in degrees (0..360, steps of 0.3515625); the turn is the game's func_80010E50: rows Rz*Ry*Rx as in nmrom pose.rs rotation()",
+            "place": "a bone placed by the key itself (no parent): the hips' new place, or a step from it; units, the man's own axes",
+            "joint": "where each bone's joint is, built as the game builds the skeleton: a parent-less bone at its place, any other at its parent's matrix applied to the two bones' rest offsets' difference",
+            "axes": "y up; the man faces -z; the game draws x mirrored (x negated) in the world",
+            "length": "the frames the game plays it for (header bytes 2-3)",
+            "record": "the animation's 36-byte record, hex (file 0x2BF: when it's struck, its sounds ...)"
+        },
+        "skeleton": { "order": sk.order, "bones": bones },
+        "animations": index,
+    });
+    std::fs::write(dir.join("index.json"), serde_json::to_string_pretty(&about).unwrap()).map_err(|e| e.to_string())?;
+    Ok(index.len())
 }
 
 pub fn export_skeleton(rom: &Rom, out: &Path) -> Result<(), String> {

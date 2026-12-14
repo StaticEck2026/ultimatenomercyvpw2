@@ -21,8 +21,8 @@ editor does not draw the game's wrestler models.
     animation's own record (when it's struck, its sounds).
   * **Bytes**: the key as raw bytes, beside what they decode to. A change that doesn't read as a pose is refused.
   * **Undo and redo** (Ctrl+Z, Ctrl+Y), **Reset this bone**, **Revert the move**.
-* **Exports**: this move, every move (with your edits) as one `.nmmove` file each, every animation file, and the
-  skeleton. **Import** takes a `.nmmove` back.
+* **Exports**: this move, every move (with your edits) as one `.nmmove` file each, every animation file, every
+  animation's positioning as JSON, and the skeleton. **Import** takes a `.nmmove` back.
 * **Into the game** (Windows and Linux): puts a move into a wrestler's folder of Ultimate No Mercy as one of his own
   moves, and names it in his moveset in place of the move it was (below).
 
@@ -48,6 +48,7 @@ file picker; the ROM is copied into the app and reopened on the next start. Ever
     move-editor export-move     <rom> <number> <out.nmmove>
     move-editor export-all      <rom> <dir>      every move as its own .nmmove, plus index.json
     move-editor export-anims    <rom> <dir>      every animation file (anim_XXXXX.bin) plus index.json
+    move-editor export-poses    <rom> <dir>      every animation's positioning as JSON (poses_XXXXX.json) plus index.json
     move-editor export-skeleton <rom> <out.json>
     move-editor verify          <rom>            every key decoded and encoded again: all must come back the same
     move-editor check           <file.nmmove>
@@ -68,6 +69,18 @@ given. Changes to the move's first step and to the hold it goes on to are what t
 game has them, because the move's record leads on to them. A one-man move takes the game's own defender file with it. A
 move with more than two men (a double team, a dive) needs the game's exe from this branch on, which reads 2 to 8
 animations for a folder's own move.
+
+## The positioning JSON (`export-poses`)
+
+One file per animation, `poses_XXXXX.json`: its header (end stance, speed, length in frames), its record, the moves that
+use it, and for each key (`frame` = 2 × key) every bone 1–19:
+
+* `angles`: its three angles in degrees;
+* `place`: for a bone the key places itself, where (`place_kind` "new" for the hips, "step" for one stepped from them);
+* `joint`: where its joint is, as the game builds the skeleton.
+
+All of it is in the man's own axes: y up, facing −z, in the game's units (a man is about 150 tall). `index.json` holds the
+skeleton (bones, names, parents, rest offsets), how to read the files, and every animation with its moves.
 
 ## The `.nmmove` file
 

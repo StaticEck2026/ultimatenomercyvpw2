@@ -705,6 +705,11 @@ impl App {
                     .map(|n| format!("Wrote {n} animation files to {}", dir.join("animations").display())).unwrap_or_else(|e| e));
                 saved = Some(dir.join("animations"));
             }
+            if ui.button("Export all positions (JSON)").on_hover_text("every animation's keys: bone angles, places and joint positions").clicked() {
+                msg = Some(crate::cli::export_poses(&l.rom, &dir.join("animation-poses"))
+                    .map(|n| format!("Wrote {n} animations' positioning to {}", dir.join("animation-poses").display())).unwrap_or_else(|e| e));
+                saved = Some(dir.join("animation-poses"));
+            }
             if ui.button("Export skeleton").clicked() {
                 let p = dir.join("skeleton.json");
                 msg = Some(std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|_| crate::cli::export_skeleton(&l.rom, &p))
