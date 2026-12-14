@@ -18,6 +18,9 @@ move-editor export-physics <rom> <out.json>   the collision and physics: every w
                                               normals, flags), its chains, zone and floor tables, and the logic around them
 move-editor export-control <rom> <out.json>   the control logic: buttons and the layout, the moveset menu (each button
                                               combination's slot), what each slot can hold, every moveset, the states
+move-editor export-movesets-csv <rom> <folder>  the moveset data as CSV: movesets.csv (every Superstar entry's slots
+                                              and moves), moveset_slots.csv (each slot's buttons), moveset_options.csv
+                                              (every move each slot can hold)
 move-editor verify <rom>                      decodes and re-encodes every key of every animation: all must come back the same
 move-editor check <file.nmmove>               reads a move file and checks every part of it
 move-editor import <file.nmmove> <folder>     checks it, then puts it in <folder> (the game's custom moves) by its number
@@ -67,6 +70,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
         "export-control" => {
             let n = export_control(&open(a(1)?)?, Path::new(a(2)?))?;
             println!("{n} moveset menu entries written, with the buttons, movesets and states");
+            Ok(())
+        }
+        "export-movesets-csv" => {
+            let n = export_movesets_csv(&open(a(1)?)?, Path::new(a(2)?))?;
+            println!("{n} moveset rows written");
             Ok(())
         }
         "verify" => verify(&open(a(1)?)?),
@@ -220,6 +228,100 @@ pub fn export_control(rom: &Rom, out: &Path) -> Result<usize, String> {
     let n = v["moveset_menu"]["entries"].as_array().map(|a| a.len()).unwrap_or(0);
     write_json(&v, out)?;
     Ok(n)
+}
+
+fn csv_field(v: &serde_json::Value) -> String {
+    let t = match v {
+        serde_json::Value::Null => String::new(),
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Array(a) => a.iter().map(|x| x.to_string().trim_matches('"').to_string()).collect::<Vec<_>>().join(" "),
+        other => other.to_string(),
+    };
+    if t.contains([',', '"', '\n', '\r']) || t.starts_with(' ') || t.ends_with(' ') {
+        format!("\"{}\"", t.replace('"', "\"\""))
+    } else {
+        t
+    }
+}
+
+fn write_csv(path: &Path, head: &[&str], rows: &[Vec<serde_json::Value>]) -> Result<(), String> {
+    let mut out = head.join(",") + "\n";
+    for r in rows {
+        out += &r.iter().map(csv_field).collect::<Vec<_>>().join(",");
+        out.push('\n');
+    }
+    std::fs::write(path, out).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The moveset data as three CSV files in `dir`; returns how many rows movesets.csv has.
+pub fn export_movesets_csv(rom: &Rom, dir: &Path) -> Result<usize, String> {
+    use serde_json::{json, Value};
+    let v = nmrom::control::export(rom)?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let empty = vec![];
+    let arr = |x: &Value| x.as_array().unwrap_or(&empty).clone();
+    // each slot's menu entry
+    let mut menu = std::collections::BTreeMap::new();
+    for e in arr(&v["moveset_menu"]["entries"]) {
+        let slot = e["slot"].as_u64().unwrap_or(0);
+        menu.entry(slot).or_insert_with(|| e.clone());
+        for f in arr(&e["slots_it_also_fills"]) {
+            let mut d = e.clone();
+            d["filled_from"] = json!(slot);
+            menu.entry(f.as_u64().unwrap_or(0)).or_insert(d);
+        }
+    }
+    let m = |slot: u64, k: &str| menu.get(&slot).map(|e: &Value| e[k].clone()).unwrap_or(Value::Null);
+
+    // movesets.csv: one row per entry and slot (an entry sharing another's moves file gets its slots too)
+    let sets = arr(&v["movesets"]);
+    let by_entry: std::collections::BTreeMap<u64, Value> = sets.iter().filter(|s| s.get("slots").is_some()).map(|s| (s["entry"].as_u64().unwrap_or(0), s.clone())).collect();
+    let mut rows = Vec::new();
+    for s in &sets {
+        let same = s.get("same_as_entry").cloned().unwrap_or(Value::Null);
+        let src = match same.as_u64() {
+            Some(o) => by_entry.get(&o),
+            None => Some(s),
+        };
+        let Some(src) = src else { continue };
+        for sl in arr(&src["slots"]) {
+            let slot = sl["slot"].as_u64().unwrap_or(0);
+            rows.push(vec![
+                s["entry"].clone(), s["id"].clone(), s["moves_file"].clone(), same.clone(), json!(slot),
+                m(slot, "page"), m(slot, "section"), m(slot, "label"), m(slot, "buttons"),
+                sl["move"].clone(), sl["name"].clone(), sl["flags"].clone(), sl["list"].clone(), sl["index"].clone(),
+            ]);
+        }
+    }
+    write_csv(&dir.join("movesets.csv"), &["entry", "id", "moves_file", "same_as_entry", "slot", "page", "section", "label", "buttons", "move", "move_name", "flags", "list", "index"], &rows)?;
+
+    // moveset_slots.csv: every packed slot, its buttons and lists
+    let mut srows = Vec::new();
+    for sl in arr(&v["moveset_layout"]["slots"]) {
+        let slot = sl["slot"].as_u64().unwrap_or(0);
+        let mut lists: Vec<u64> = arr(&sl["lists"]).iter().filter_map(|x| x.as_u64()).collect();
+        lists.sort();
+        lists.dedup();
+        srows.push(vec![json!(slot), m(slot, "page"), m(slot, "section"), m(slot, "label"), m(slot, "buttons"), m(slot, "slots_it_also_fills"), json!(lists), sl["width_bits"].clone()]);
+    }
+    write_csv(&dir.join("moveset_slots.csv"), &["slot", "page", "section", "label", "buttons", "slots_it_also_fills", "value_lists", "width_bits"], &srows)?;
+
+    // moveset_options.csv: every move each slot can hold
+    let lists = arr(&v["moveset_layout"]["value_lists"]);
+    let mut orows = Vec::new();
+    for sl in arr(&v["moveset_layout"]["slots"]) {
+        let slot = sl["slot"].as_u64().unwrap_or(0);
+        let mut ls: Vec<u64> = arr(&sl["lists"]).iter().filter_map(|x| x.as_u64()).collect();
+        ls.sort();
+        ls.dedup();
+        for l in ls {
+            for mv in lists.get(l as usize).map(|x| arr(&x["moves"])).unwrap_or_default() {
+                orows.push(vec![json!(slot), m(slot, "label"), m(slot, "buttons"), json!(l), mv["index"].clone(), mv["move"].clone(), mv["name"].clone()]);
+            }
+        }
+    }
+    write_csv(&dir.join("moveset_options.csv"), &["slot", "label", "buttons", "list", "index", "move", "move_name"], &orows)?;
+    Ok(rows.len())
 }
 
 fn write_json(v: &serde_json::Value, out: &Path) -> Result<(), String> {

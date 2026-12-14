@@ -720,6 +720,11 @@ impl App {
                 msg = Some(crate::cli::export_control(&l.rom, &p).map(|n| format!("Wrote the controls ({n} moveset entries) to {}", p.display())).unwrap_or_else(|e| e));
                 saved = Some(p);
             }
+            if ui.button("Export movesets (CSV)").on_hover_text("every Superstar's moveset, each slot's buttons, every move each slot can hold").clicked() {
+                let d = dir.join("movesets-csv");
+                msg = Some(crate::cli::export_movesets_csv(&l.rom, &d).map(|n| format!("Wrote {n} moveset rows to {}", d.display())).unwrap_or_else(|e| e));
+                saved = Some(d);
+            }
             if ui.button("Export skeleton").clicked() {
                 let p = dir.join("skeleton.json");
                 msg = Some(std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|_| crate::cli::export_skeleton(&l.rom, &p))

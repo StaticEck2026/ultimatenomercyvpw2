@@ -51,6 +51,7 @@ file picker; the ROM is copied into the app and reopened on the next start. Ever
     move-editor export-poses    <rom> <dir>      every animation's positioning as JSON (poses_XXXXX.json) plus index.json
     move-editor export-physics  <rom> <out.json> the collision and physics as one JSON file
     move-editor export-control  <rom> <out.json> the control logic as one JSON file
+    move-editor export-movesets-csv <rom> <dir> the moveset data as CSV (movesets, slots, options)
     move-editor export-skeleton <rom> <out.json>
     move-editor verify          <rom>            every key decoded and encoded again: all must come back the same
     move-editor check           <file.nmmove>
@@ -113,6 +114,10 @@ Like everything else read from the ROM, the file stays with you: it isn't in thi
   `tools/gen_control_doc.py` from `exe/WWFNoMercyRecomp/src/game/lifted.cpp`).
 
 The file is read from your ROM, so it stays with you.
+
+`export-movesets-csv` writes the same moveset data as three CSV files: `movesets.csv` (one row per Superstar entry
+and slot: the buttons, the move, its flags and where it sits in the lists), `moveset_slots.csv` (each packed slot's
+page, section, label and buttons) and `moveset_options.csv` (every move each slot can hold).
 
 ## The `.nmmove` file
 
