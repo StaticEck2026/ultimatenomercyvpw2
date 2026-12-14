@@ -3,6 +3,38 @@
 #include <string.h>
 #include "model.h"
 #include "builtin.h"
+#include "anim.h"
+
+/* the built-ins' moves: a shared base, each with his own finisher and a few of his own (all the engine's own names) */
+#define M(n, a, p) { n, a, p, 0 }
+static const MoveDef base_moves[NMOVES] = {
+	M("FOREARM SMASH", ARC_STRIKE, 30), M("HEADBUTT", ARC_STRIKE, 30), M("SNAPMARE", ARC_TAKEDOWN, 28), M("KNEE LIFT", ARC_STRIKE, 30),
+	M("SCOOP SLAM", ARC_SLAM, 34), M("SNAP SUPLEX", ARC_SUPLEX, 34), M("ARM DRAG", ARC_TAKEDOWN, 28), M("HEADLOCK", ARC_HOLD, 30),
+	M("BRAINBUSTER", ARC_SUPLEX, 60), M("POWERSLAM", ARC_SLAM, 58), M("NECKBREAKER", ARC_DDT, 55), M("PILEDRIVER", ARC_DRIVER, 64),
+	M("DDT", ARC_DDT, 56), M("BELLY TO BELLY", ARC_SUPLEX, 58), M("SLEEPER HOLD", ARC_HOLD, 50), M("CHOKE LIFT", ARC_LIFT, 62),
+	M("CIRCUIT BREAKER", ARC_DRIVER, 110), M("BACK DROP", ARC_SUPLEX, 50), M("ATOMIC DROP", ARC_SLAM, 48), M("SPEAR", ARC_TAKEDOWN, 52),
+	M("JAB", ARC_NAME, 0), M("FRONT KICK", ARC_NAME, 0), M("STOMP", ARC_NAME, 0), M("ELBOW DROP", ARC_NAME, 0), M("CLOTHESLINE", ARC_NAME, 0),
+};
+static const struct { const char *finisher; uint8_t arc; uint8_t swap_slot; MoveDef swap; } own[] = {
+	{ "IRON CURTAIN",   ARC_DRIVER, MV_STRONG_B_UP,   M("POWERBOMB", ARC_DRIVER, 66) },
+	{ "VOLTAGE DROP",   ARC_DDT,    MV_STRONG_A_SIDE, M("JUMPING NECKBREAKER", ARC_DDT, 58) },
+	{ "RELAMPAGO",      ARC_TAKEDOWN, MV_WEAK_B_SIDE, M("HEAD SCISSORS", ARC_TAKEDOWN, 34) },
+	{ "GRIZZLY MAUL",   ARC_LIFT,   MV_STRONG_B_DOWN, M("BEAR HUG", ARC_HOLD, 56) },
+	{ "SUPERNOVA",      ARC_SUPLEX, MV_STRONG_A_UP,   M("BRIDGING SUPLEX", ARC_SUPLEX, 62) },
+	{ "QUITTING TIME",  ARC_SLAM,   MV_STRONG_A,      M("SPINEBUSTER", ARC_SLAM, 62) },
+};
+
+const MoveDef *default_moves(void) { return base_moves; }
+
+static void builtin_moves(Model *m, int which) {
+	memcpy(m->moves, base_moves, sizeof base_moves);
+	m->has_moves = 1;
+	if (which < 0) return;
+	int k = which % (int)(sizeof own / sizeof own[0]);
+	strcpy(m->moves[MV_FINISHER].name, own[k].finisher);
+	m->moves[MV_FINISHER].arc = own[k].arc;
+	m->moves[own[k].swap_slot] = own[k].swap;
+}
 
 typedef struct { uint8_t r, g, b; } RGB;
 
@@ -88,6 +120,7 @@ void builtin_model(Model *m, int which, int slot) {
 	memset(m, 0, sizeof *m);
 	m->stand_h = 352;
 	m->weight = d->weight;
+	builtin_moves(m, which);
 	memcpy(m->pivot, PIV, sizeof PIV);
 	RGB chest = d->singlet ? d->trunks : d->stripes ? (RGB){235, 235, 235} : d->skin;
 	/* pelvis: the trunks */

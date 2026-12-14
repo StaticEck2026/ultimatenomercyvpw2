@@ -36,6 +36,24 @@ typedef struct {
 	uint8_t u, v;               /* the picture's corner inside its texture page */
 } TexRef;
 
+/* a wrestler's own moves (ROSTER.BIN version 2, or builtin.c): what each control does for him */
+enum {
+	MV_WEAK_A, MV_WEAK_A_UP, MV_WEAK_A_SIDE, MV_WEAK_A_DOWN,
+	MV_WEAK_B, MV_WEAK_B_UP, MV_WEAK_B_SIDE, MV_WEAK_B_DOWN,
+	MV_STRONG_A, MV_STRONG_A_UP, MV_STRONG_A_SIDE, MV_STRONG_A_DOWN,
+	MV_STRONG_B, MV_STRONG_B_UP, MV_STRONG_B_SIDE, MV_STRONG_B_DOWN,
+	MV_FINISHER, MV_BACK_A, MV_BACK_B, MV_RUNNING,
+	MV_PUNCH, MV_KICK, MV_STOMP, MV_ELBOWDROP, MV_RUN_STRIKE,
+	NMOVES
+};
+
+typedef struct {
+	char name[20];
+	uint8_t arc;               /* the animation kind (anim.h ARC_*); 0xFF: none */
+	uint8_t power;             /* damage */
+	uint16_t pad;
+} MoveDef;
+
 #define MAX_PARTS 32
 #define MAX_TEX   32
 
@@ -44,6 +62,8 @@ typedef struct {
 	int stand_h;                /* pelvis pivot to the soles */
 	int weight;                 /* pounds (0: not known) */
 	SVECTOR pivot[NBONES];
+	MoveDef moves[NMOVES];
+	int has_moves;
 	Part part[MAX_PARTS];
 	TexRef tex[MAX_TEX];
 } Model;
@@ -60,7 +80,7 @@ typedef struct {
 } Root;
 
 /* ROSTER.BIN blob -> model; uploads its textures into VRAM slot 0 or 1. Returns 0 when the blob is bad. */
-int model_from_blob(Model *m, uint8_t *blob, int size, int slot);
+int model_from_blob(Model *m, uint8_t *blob, int size, int slot, int version);
 
 /* the camera (set once per frame) */
 void cam_set(VECTOR *eye, int yaw, int pitch);

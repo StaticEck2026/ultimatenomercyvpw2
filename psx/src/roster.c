@@ -12,7 +12,7 @@
 typedef struct { char name[20]; uint32_t sector, size; } Entry;
 
 static uint32_t header[SECTOR / 4];
-static int lba0 = -1, nrom = 0;
+static int lba0 = -1, nrom = 0, version = 1;
 static Entry rom[MAX_ROM];
 static char names[MAX_ROM][21];
 static uint32_t blob[2][BLOB_MAX / 4];
@@ -35,6 +35,7 @@ void roster_init(void) {
 	uint8_t *h = (uint8_t *)header;
 	if (memcmp(h, "UNMR", 4)) return;
 	int n = h[4] | (h[5] << 8);
+	version = h[6] | (h[7] << 8);
 	if (n > MAX_ROM) n = MAX_ROM;
 	memcpy(rom, h + 8, n * sizeof(Entry));
 	for (int i = 0; i < n; i++) {
@@ -59,5 +60,5 @@ int roster_load(int i, Model *m, int slot) {
 	int n = (e->size + SECTOR - 1) / SECTOR;
 	if (!read_sectors(lba0 + e->sector, n, blob[slot])) return 0;
 	memset(m, 0, sizeof *m);
-	return model_from_blob(m, (uint8_t *)blob[slot], e->size, slot);
+	return model_from_blob(m, (uint8_t *)blob[slot], e->size, slot, version);
 }

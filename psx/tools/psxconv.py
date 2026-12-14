@@ -24,6 +24,7 @@ ROSTER.BIN (little-endian):
   each wrestler's blob starts on a 2048-byte sector boundary:
     u16 nparts, u16 ntex, s16 stand_h (pelvis pivot to the soles), s16 weight (pounds; 0 unknown)
     SVECTOR pivots[11] (x, y, z, 0: each bone's pivot in the model's rest pose)
+    (version 2) u16 nmoves, u16 0, nmoves x { char name[20], u8 arc, u8 power, u16 0 }: his own moves (MOVE_SLOTS)
     ntex x { u8 mode (0 4-bit, 1 8-bit), u8 0, u16 w, u16 h, u16 0, u16 clut[16 | 256], pixels (padded to 4 bytes) }
     nparts x { u8 bone, u8 tex (0xFF none), u16 nv, u16 nt, u8 r, g, b, 0,
                nv x SVECTOR (x, y, z, shade), nt x { u8 a, b, c, 0, u8 u0, v0, u1, v1, u2, v2, u16 0 } }
@@ -39,7 +40,7 @@ from handlers.nomercy import game as G      # noqa: E402
 import rr, rr_model as M                    # noqa: E402
 
 SCALE = 4
-VERSION = 1
+VERSION = 2
 SECTOR = 2048
 
 # the engine's bones (psx/src/model.h)
@@ -50,7 +51,75 @@ PART_BONE = {1: PELVIS, 22: PELVIS, 2: CHEST, 3: CHEST, 23: CHEST, 24: CHEST, 5:
              12: ARM_A_UP, 11: ARM_A_LO, 9: ARM_A_LO, 10: ARM_A_LO, 19: ARM_B_UP, 16: ARM_B_LO, 17: ARM_B_LO, 18: ARM_B_LO,
              7: LEG_A_UP, 6: LEG_A_LO, 8: LEG_A_LO, 14: LEG_B_UP, 13: LEG_B_LO, 15: LEG_B_LO}
 
-LIGHT = (-0.45, -0.75, 0.5)          # (engine axes, y down: from above, in front, to one side)
+LIGHT = (-0.45, -0.75, 0.5)
+
+# ---- the moveset ---------------------------------------------------------------------------------------------------------
+# The engine's move table (psx/src/model.h MV_*): which slot of the game's 292-slot moveset each entry is read from.
+# Front grapples: weak A x 4 directions (none, up, side, down), weak B x 4, strong A x 4, strong B x 4; then the front
+# finisher, two back grapples, the running grapple, and the names of the punch, kick, stomp, elbow drop, running strike.
+MOVE_SLOTS = [1, 2, 3, 4, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 73, 79, 104, 173, 174, 212, 211, 196]
+NMOVES = len(MOVE_SLOTS)
+# the engine's animation kinds (psx/src/anim.h ARC_*)
+ARC_STRIKE, ARC_SLAM, ARC_SUPLEX, ARC_DDT, ARC_DRIVER, ARC_LIFT, ARC_HOLD, ARC_TAKEDOWN, ARC_NAME = range(9)
+# by words in the move's name, first match wins
+ARC_WORDS = [
+    (ARC_DRIVER, ("piledriver", "powerbomb", "tombstone", "driver", "pedigree")),
+    (ARC_LIFT, ("choke lift", "chokeslam", "choke slam", "press", "lift", "hanging")),
+    (ARC_DDT, ("ddt", "neck breaker", "neckbreaker", "bulldog", "face crusher", "facebuster", "face buster", "stunner",
+               "cutter", "shoulder breaker", "jawbreaker", "sitout", "russian leg sweep")),
+    (ARC_SUPLEX, ("suplex", "back drop", "backdrop", "brainbuster", "belly to belly", "german", "exploder", "toss",
+                  "throw", "hip toss", "fallaway", "samoan")),
+    (ARC_SLAM, ("slam", "spinebuster", "powerslam", "rock bottom", "rockbottom", "side", "atomic", "breaker", "bomb",
+                "manhattan", "buster")),
+    (ARC_HOLD, ("lock", "hold", "headlock", "sleeper", "armbar", "arm bar", "stretch", "crab", "clutch", "choke",
+                "wrench", "submission", "surfboard", "abdominal", "bear hug", "nelson")),
+    (ARC_TAKEDOWN, ("takedown", "take down", "sweep", "drag", "snapmare", "package", "cradle", "trip", "roll", "drop toe",
+                    "dragon screw", "arm drag", "shin")),
+    (ARC_STRIKE, ("punch", "kick", "knee", "elbow", "chop", "head butt", "headbutt", "rake", "club", "forearm", "smash",
+                  "slap", "bite", "strike", "uppercut", "thrust", "low blow", "boot")),
+]
+
+def arc_of(name, slot_kind):
+    n = name.lower()
+    for arc, words in ARC_WORDS:
+        if any(w in n for w in words): return arc
+    return {0: ARC_STRIKE, 1: ARC_SLAM, 2: ARC_DRIVER}.get(slot_kind, ARC_SLAM)
+
+def clean(name):
+    """a move's name for the screen: no take numbers, no notes in brackets, upper case"""
+    import re
+    n = re.sub(r"\(\(.*?\)\)|\[.*?\]", "", name)
+    n = re.sub(r"\b[LR]?\s*\d+\b", "", n)
+    n = " ".join(n.split()).upper()
+    return n[:19]
+
+def move_names(nm):
+    """move number (a multiple of 10) -> its name: the move's record (file 0x69, 20 bytes a move / 10) starts with the
+    number of its name in the name tables (files 0x6A-0x6E: u16 offsets, then strings)"""
+    names = []
+    for f in (0x6A, 0x6B, 0x6C, 0x6D, 0x6E):
+        d = nm.files(f); n = struct.unpack_from(">H", d, 0)[0] // 2
+        for o in struct.unpack_from(">%dH" % n, d, 0): names.append(d[o:d.index(b"\0", o)].decode("latin1"))
+    rec = nm.files(0x69); out = {}
+    for i in range(len(rec) // 20):
+        k = struct.unpack_from(">H", rec, 20 * i)[0]
+        if k < len(names) and names[k]: out[10 * i] = names[k]
+    return out
+
+def moveset_blob(slots, names):
+    """NMOVES x { char name[20], u8 arc, u8 power, u16 0 }"""
+    out = b""
+    for i, sl in enumerate(MOVE_SLOTS):
+        m = slots[sl][0]
+        name = names.get(m - m % 10, "") if m not in (0, 0xFFFF) else ""
+        if "no name" in name.lower() or name.upper() in ("NONE", "GENERIC"): name = ""
+        kind = 2 if i == 16 else (1 if 8 <= i < 16 or i in (17, 18, 19) else 0)
+        arc = arc_of(name, kind) if name else 0xFF
+        if i >= 20: arc = ARC_NAME
+        power = (30 if i < 8 else 55 if i < 16 else 110 if i == 16 else 50) if i < 20 else 0
+        if arc == ARC_DRIVER and i != 16: power += 10
+        out += clean(name).encode("latin1", "replace").ljust(20, b"\0")[:20] + struct.pack("<BBH", arc, power, 0)
+    return out          # (engine axes, y down: from above, in front, to one side)
 
 def to_engine(p):
     return (-p[0] * SCALE, -p[1] * SCALE, p[2] * SCALE)
@@ -179,7 +248,7 @@ def model_of(nm, C, costume):
         if p: parts.append(p)
     return parts
 
-def blob_of(parts, weight=0):
+def blob_of(parts, weight=0, moves=b""):
     by_bone = {}
     for p in parts:
         b = PART_BONE.get(p["k"])
@@ -203,6 +272,7 @@ def blob_of(parts, weight=0):
         out_parts += h + vs + ts
     head = struct.pack("<HHhh", len(parts), len(texs), stand_h, weight)
     head += b"".join(struct.pack("<hhhh", x, y, z, 0) for x, y, z in piv)
+    head += struct.pack("<HH", NMOVES if moves else 0, 0) + moves
     return head + b"".join(texs) + out_parts
 
 def main():
@@ -211,6 +281,7 @@ def main():
     limit = int(sys.argv[sys.argv.index("--limit") + 1]) if "--limit" in sys.argv else None
     nm = G.NoMercy(a[0])
     C = G.Code(nm)
+    names = move_names(nm)
     entries, blobs = [], []
     for s in G.stock(nm):
         if limit and len(entries) >= limit: break
@@ -222,7 +293,8 @@ def main():
         if len(parts) < 8: continue                 # (no body: not a wrestler)
         name = G.text(c["name"]).upper()[:19]
         w = c["struct"]["weight"]
-        blobs.append(blob_of(parts, w if 90 < w < 700 else 0)); entries.append(name)
+        slots, _ = C.unpack_moves(s["moves"], s["abilities"])
+        blobs.append(blob_of(parts, w if 90 < w < 700 else 0, moveset_blob(slots, names))); entries.append(name)
     hdr = b"UNMR" + struct.pack("<HH", len(entries), VERSION)
     body = b""; sector = 1
     tab = b""

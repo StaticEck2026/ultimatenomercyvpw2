@@ -13,9 +13,14 @@ ROM they supply, like everything else in this project.
 
 - One-fall singles match, pinfall only, in a ringside arena (mat, ropes, posts, crowd), with a camera that follows the
   action. 1P vs CPU or 1P vs 2P.
-- Strikes (punch, kick, running clothesline), a grapple tie-up decided by mashing, throws (body slam, suplex, DDT), a
-  headbutt, the Irish whip, ground attacks (stomp, elbow drop), pins with a 1-2-3 count and button-mash kick-outs.
-- Damage and HEAT meters: a full HEAT meter unlocks the finisher (Circuit Breaker).
+- Strikes (punch, kick, running clothesline), a grapple tie-up decided by mashing, grapples from behind and on the run,
+  the Irish whip, ground attacks (stomp, elbow drop), pins with a 1-2-3 count and button-mash kick-outs.
+- Every wrestler has his own moveset of 25 moves: 8 weak and 8 strong tie-up grapples (two sets of four directions), a
+  finisher, two back grapples, a running grapple, and the names of his strikes and ground moves. A clear win of the
+  tie-up (or plenty of HEAT) gives the strong version. Each move is played by one of the engine's motions (slam,
+  suplex, DDT, driver, lift, hold, takedown, strike), chosen from its name; holds wear the victim down until he mashes
+  free. The original wrestlers each have their own finisher; ROM wrestlers carry their own moveset from the ROM.
+- Damage and HEAT meters: a full HEAT meter unlocks the finisher.
 - A CPU wrestler; a title screen with CPU-vs-CPU demo matches; wrestler select with a turning preview; result screen.
 - Ring-outs: push against the ropes to roll out to the floor, against the apron to roll back in. Fighting continues on
   the floor (no pins there); the referee counts to 10 from the ropes, and a count-out (or a double count-out) ends it.
@@ -29,11 +34,11 @@ ROM they supply, like everything else in this project.
 
 | Button | Standing | In the tie-up (mash; the last button picks the move) | Opponent down |
 |---|---|---|---|
-| D-pad | move | CIRCLE + direction: suplex | |
-| SQUARE | punch | headbutt | stomp |
-| TRIANGLE | kick | DDT | elbow drop |
-| CIRCLE | grapple | body slam | pin |
-| CROSS (hold) | run (SQUARE while running: clothesline) | Irish whip | |
+| D-pad | move | picks the direction of the grapple (none / up / left-right / down) | |
+| SQUARE | punch | A grapple (by direction) | stomp |
+| TRIANGLE | kick | finisher (HEAT full) | elbow drop |
+| CIRCLE | grapple (from behind: back grapple at once) | B grapple (by direction) | pin |
+| CROSS (hold) | run (SQUARE while running: clothesline; CIRCLE: running grapple) | Irish whip | |
 | L1 / R1 | taunt (fills HEAT) | finisher (HEAT full) | |
 
 Down or pinned: mash any button to get up or kick out. Press START on pad 2 at the select screen to join as 2P.
@@ -61,7 +66,9 @@ cmake -S psx -B psx/build -DUNM_ROSTER=psx/build/roster/ROSTER.BIN && cmake --bu
 
 The converter uses the project's own ROM readers (`tools/handlers`, `tools/romrender`). It runs the game's model
 builder on each stock wrestler's looks, puts every model part on the engine's 11-bone skeleton with pivots measured
-from that wrestler's own parts, and converts the N64 textures to 4- or 8-bit CLUT pictures. Its docstring describes the
+from that wrestler's own parts, and converts the N64 textures to 4- or 8-bit CLUT pictures. It also reads each
+wrestler's moveset (25 of its 292 slots) with the move names from the game's move tables, and picks a motion for each
+move from its name. Its docstring describes the
 file format. A pack holds 64 wrestlers in about 2.7 MB of disc space and up to 45 KB of RAM each.
 
 ## Testing in an emulator
@@ -91,6 +98,7 @@ cc -O2 -o retro_run psx/test/retro_run.c -ldl -I<pcsx_rearmed>/deps/libretro-com
 
 ## Next steps
 
-More moves per wrestler, taken from each wrestler's moveset in the ROM; tag and
+Animations taken from the ROM's own move data (the engine now plays each named move with one of its eight motions);
+turnbuckle, apron and springboard moves; tag and
 triple-threat matches; entrances and music (CD-DA / XA); per-vertex lighting with the GTE (instead of baked shading);
 memory-card saves; tuning on real hardware.

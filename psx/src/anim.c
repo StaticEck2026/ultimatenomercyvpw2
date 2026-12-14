@@ -118,12 +118,40 @@ static const PairKey t_ddt[] = {
 	{ {P_ARMS_OUT, 6, 296, 1024, 0}, {P_ARMS_OUT, 6, 0, -1024, 0}, 0, -60, 170, 2048 },
 	{ {P_LIMP, 12, 296, 1024, 0}, {P_LIMP, 12, 0, -1024, 0},  0, -56, 170, 2048 },
 };
-#define TH(k, hit, dmg, heat, down, name) { k, sizeof k / sizeof k[0], hit, dmg, heat, down, name }
+/* a lift by the throat: up at arm's length, then down on his back */
+static const PairKey t_lift[] = {
+	{ {P_TIEUP, 1, 26, 0, 0},  {P_TIEUP, 1, 26, 0, 0},       0, STAND_Y + 26, 150, 2048 },
+	{ {P_REACH, 10, 20, 0, 0}, {P_HIT2, 10, 0, 0, 0},        0, STAND_Y, 170, 2048 },
+	{ {P_DIVE, 14, -20, 0, 0}, {P_LIMP, 14, 0, 0, 0},        0, STAND_Y - 260, 170, 2048 },
+	{ {P_DIVE, 12, -20, 0, 0}, {P_ARMS_OUT, 12, 0, 0, 0},    0, STAND_Y - 280, 170, 2048 },
+	{ {P_SLAM, 6, 60, 0, 0},   {P_ARMS_OUT, 6, 0, 1024, 0},  0, -60, 230, 2048 },
+	{ {P_SLAM, 12, 60, 0, 0},  {P_LIMP, 12, 0, 1024, 0},     0, -56, 230, 2048 },
+	{ {P_STAND, 10, 0, 0, 0},  {P_LIMP, 10, 0, 1024, 0},     0, -56, 230, 2048 },
+};
+/* a takedown: pulled down to the mat */
+static const PairKey t_takedown[] = {
+	{ {P_TIEUP, 1, 26, 0, 0},  {P_TIEUP, 1, 26, 0, 0},       0, STAND_Y + 26, 150, 2048 },
+	{ {P_CROUCH, 8, 120, 0, 0}, {P_HIT2, 8, 80, 0, 0},       0, STAND_Y + 80, 170, 2048 },
+	{ {P_KNEEL, 8, 150, 0, 0}, {P_ARMS_OUT, 8, 0, 1024, 0},  0, -60, 220, 2048 },
+	{ {P_KNEEL, 10, 150, 0, 0}, {P_LIMP, 10, 0, 1024, 0},    0, -56, 220, 2048 },
+	{ {P_STAND, 10, 0, 0, 0},  {P_LIMP, 10, 0, 1024, 0},     0, -56, 220, 2048 },
+};
+/* a hold: he is brought to his knees and held (key 2: escapable); then let go */
+static const PairKey t_hold[] = {
+	{ {P_TIEUP, 1, 26, 0, 0},  {P_TIEUP, 1, 26, 0, 0},       0, STAND_Y + 26, 150, 2048 },
+	{ {P_HEADBUTT, 10, 60, 0, 0}, {P_KNEEL, 10, 0, 0, 0},    0, STAND_Y + 150, 140, 2048 },
+	{ {P_HEADBUTT, 90, 70, 0, 0}, {P_HIT2, 90, 0, 0, 0},     0, STAND_Y + 160, 140, 2048 },
+	{ {P_STAND, 10, 0, 0, 0},  {P_HIT, 10, 0, 0, 0},         0, STAND_Y, 200, 2048 },
+};
+#define TH(k, hit, dmg, heat, down, name) { k, sizeof k / sizeof k[0], hit, dmg, heat, down, 0, 0, name }
 const Throw throws[NTHROWS] = {
 	[T_SLAM]   = TH(t_slam, 4, 70, 12, 0, "BODY SLAM"),
 	[T_SUPLEX] = TH(t_suplex, 5, 95, 16, 1, "SUPLEX"),
 	[T_DRIVER] = TH(t_driver, 4, 220, 0, 0, "CIRCUIT BREAKER"),
 	[T_DDT]    = TH(t_ddt, 3, 85, 14, 1, "SPIKE DDT"),
+	[T_LIFT]   = TH(t_lift, 4, 90, 15, 0, "CHOKE LIFT"),
+	[T_TAKEDOWN] = TH(t_takedown, 2, 40, 8, 0, "TAKEDOWN"),
+	[T_HOLD]   = { t_hold, sizeof t_hold / sizeof t_hold[0], 0xFF, 50, 10, 0, 1, 2, "HOLD" },
 };
 
 /* ---- the player ----------------------------------------------------------------------------------------------------- */

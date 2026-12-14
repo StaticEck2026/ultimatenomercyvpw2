@@ -5,6 +5,7 @@
 #include "fighter.h"
 #include "mathx.h"
 #include "sound.h"
+#include "builtin.h"
 
 MatchState match;
 Referee ref;
@@ -22,6 +23,14 @@ static int dist_to(Fighter *f, Fighter *o) {
 static int angle_to(Fighter *f, Fighter *o) {
 	return iatan2(o->x - f->x, o->z - f->z);    /* yaw convention: forward = (sin, cos) */
 }
+
+static const MoveDef *move_of(Fighter *f, int idx) {
+	const MoveDef *m = f->model->has_moves ? &f->model->moves[idx] : &default_moves()[idx];
+	if (m->arc == 0xFF) m = &default_moves()[idx];        /* (a slot he has nothing in) */
+	return m;
+}
+
+static int lifts(int arc) { return arc == ARC_SLAM || arc == ARC_SUPLEX || arc == ARC_DRIVER || arc == ARC_LIFT; }
 
 static int facing_ok(Fighter *f, Fighter *o, int tol) {
 	int d = angle_diff(angle_to(f, o), f->yaw);
@@ -95,6 +104,7 @@ static void start_strike(Fighter *f, int kind) {
 	static const uint8_t an[] = { A_PUNCH, A_KICK, A_CLOTHES, A_STOMP, A_ELBOWDROP, A_HEADBUTT };
 	f->strike_kind = kind;
 	f->hit_done = 0;
+	if (kind != SK_HEADBUTT) f->move_power = 0;
 	go(f, (kind == SK_STOMP || kind == SK_ELBOW) ? S_GROUND_ATK : S_STRIKE, an[kind]);
 	sfx(SFX_WHOOSH);
 }
@@ -112,7 +122,11 @@ static void land_strike(Fighter *f) {
 		if (dist_to(f, o) > strike_tab[k].range || !facing_ok(f, o, 600)) return;
 	}
 	f->hit_done = 1;
-	hurt(o, power(f, strike_tab[k].dmg));
+	hurt(o, power(f, k == SK_HEADBUTT && f->move_power ? f->move_power : strike_tab[k].dmg));
+	if (k == SK_CLOTHES || k == SK_ELBOW) {
+		const MoveDef *md = move_of(f, k == SK_CLOTHES ? MV_RUN_STRIKE : MV_ELBOWDROP);
+		if (md->name[0]) banner(md->name);
+	}
 	add_heat(f, strike_tab[k].heat);
 	match.shake = ground ? 4 : 2;
 	sfx(k == SK_PUNCH ? SFX_PUNCH : SFX_SLAM);
@@ -126,7 +140,6 @@ static void land_strike(Fighter *f) {
 	    (k == SK_KICK && o->damage > 400 && rnd(3) == 0)) {
 		o->combo = 0;
 		go(o, S_KNOCKDOWN, A_KNOCKDOWN);
-		if (k == SK_CLOTHES) banner("CLOTHESLINE");
 	} else if (k == SK_HEADBUTT) {
 		go(o, S_DIZZY, A_DIZZY);
 		o->timer = -50;
@@ -136,16 +149,70 @@ static void land_strike(Fighter *f) {
 }
 
 /* ---- the tie-up and throws ------------------------------------------------------------------------------------------ */
-enum { W_NONE, W_SLAM, W_SUPLEX, W_DDT, W_HEADBUTT, W_WHIP, W_FINISH };
+/* what a wrestler asks for in the tie-up, by his last button and the direction he holds:
+ * 0 nothing; 1..4 the A set (SQUARE) none/up/side/down; 5..8 the B set (CIRCLE); 9 the finisher (TRIANGLE / L1 / R1);
+ * 10 the Irish whip (CROSS) */
+enum { W_NONE = 0, W_FINISH = 9, W_WHIP = 10 };
+
+static int dir_of(Fighter *f) {
+	if (f->keys & K_UP) return 1;
+	if (f->keys & K_DOWN) return 3;
+	if (f->keys & (K_LEFT | K_RIGHT)) return 2;
+	return 0;
+}
 
 static int wish_of(Fighter *f) {
-	/* the move this wrestler asked for (his last button) */
-	if (f->pressed & K_TAUNT) return W_FINISH;
+	if (f->pressed & (K_TAUNT | K_KICK)) return W_FINISH;
 	if (f->pressed & K_RUN) return W_WHIP;
-	if (f->pressed & K_STRIKE) return W_HEADBUTT;
-	if (f->pressed & K_KICK) return W_DDT;
-	if (f->pressed & K_GRAB) return (f->keys & (K_UP | K_DOWN | K_LEFT | K_RIGHT)) ? W_SUPLEX : W_SLAM;
+	if (f->pressed & K_STRIKE) return 1 + dir_of(f);
+	if (f->pressed & K_GRAB) return 5 + dir_of(f);
 	return W_NONE;
+}
+
+static void start_throw(Fighter *a, int t);
+static void start_strike(Fighter *f, int kind);
+
+/* does a wrestler's move idx to his opponent (they're together: tie-up, from behind, or running) */
+static void do_move(Fighter *w, int idx) {
+	Fighter *l = w->opp;
+	const MoveDef *m = move_of(w, idx);
+	w->yaw = angle_to(w, l);
+	if (lifts(m->arc) && l->weight > w->weight + 130 && l->weight > 330) {
+		banner("TOO HEAVY!");
+		go(l, S_IDLE, A_IDLE);
+		go(w, S_HIT, A_HIT);
+		return;
+	}
+	w->move_power = m->power ? m->power : 40;
+	w->move_name = m->name;
+	w->move_idx = idx;
+	if (idx == MV_FINISHER) w->move_power += w->heat / 4;
+	static const uint8_t throw_of[] = { [ARC_SLAM] = T_SLAM, [ARC_SUPLEX] = T_SUPLEX, [ARC_DDT] = T_DDT, [ARC_DRIVER] = T_DRIVER,
+	                                    [ARC_LIFT] = T_LIFT, [ARC_HOLD] = T_HOLD, [ARC_TAKEDOWN] = T_TAKEDOWN };
+	if (m->arc == ARC_STRIKE || m->arc >= sizeof throw_of) {
+		go(l, S_IDLE, A_IDLE);
+		start_strike(w, 5);                          /* (SK_HEADBUTT: the clinch strike) */
+		if (m->name[0]) banner(m->name);
+		return;
+	}
+	start_throw(w, throw_of[m->arc]);
+}
+
+/* is f turned away from o? */
+static int facing_away(Fighter *f, Fighter *o) {
+	int d = angle_diff(angle_to(f, o), f->yaw);
+	return d > 1300 || d < -1300;
+}
+
+/* puts d in front of a, 150 away: facing him (or, from behind, facing away) */
+static void go_together(Fighter *a, Fighter *d, int behind) {
+	int yaw = angle_to(a, d);
+	a->yaw = yaw;
+	d->yaw = behind ? yaw : (yaw + 2048) & 4095;
+	d->x = a->x + (isin(yaw) * 150 >> 12);
+	d->z = a->z + (icos(yaw) * 150 >> 12);
+	d->state = S_TIED;
+	a->move_idx = -1;
 }
 
 static void start_tieup(Fighter *a, Fighter *d) {
@@ -159,6 +226,7 @@ static void start_tieup(Fighter *a, Fighter *d) {
 	go(d, S_TIED, A_TIEUP);
 	a->mash = 4; d->mash = 0;              /* (the one who grabbed starts ahead) */
 	a->ai_plan = d->ai_plan = W_NONE;
+	a->move_idx = d->move_idx = -1;
 	sfx(SFX_GRAB);
 }
 
@@ -169,7 +237,9 @@ static void start_throw(Fighter *a, int t) {
 	a->throw_t = 0;
 	a->state = S_THROW; a->timer = 0;
 	d->state = S_THROWN; d->timer = 0;
-	banner(throws[t].name);
+	banner(a->move_name && a->move_name[0] ? a->move_name : throws[t].name);
+	if (a->move_idx == MV_FINISHER) { match.banner_timer = 90; sfx(SFX_BELL); }
+	d->mash = 0;
 }
 
 static void throw_root(Fighter *a, int key, int t, int n, int *dx, int *dy, int *dz, int *dyaw) {
@@ -185,13 +255,20 @@ static void throw_root(Fighter *a, int key, int t, int n, int *dx, int *dy, int 
 static void throw_step(Fighter *a) {
 	Fighter *d = a->opp;
 	const Throw *th = a->throw_;
+	if (th->def_ends_up && a->throw_key == th->hold_key) {
+		/* held: he wears down, and can mash his way out */
+		if ((a->throw_t % 10) == 9) { hurt(d, power(a, a->move_power) / 9); add_heat(a, 1); }
+		if (d->pressed & (K_STRIKE | K_GRAB | K_RUN | K_KICK)) d->mash++;
+		int out = d->cpu ? rnd(1000) < 14 - d->damage / 100 : d->mash >= 8 + d->damage / 90;
+		if (out) { banner("ESCAPED"); a->throw_t = th->k[a->throw_key].att.frames; }
+	}
 	if (a->throw_key < 0 || a->throw_t >= th->k[a->throw_key].att.frames) {
 		if (a->throw_key >= 0 && a->throw_key == th->hit_key) {
-			hurt(d, power(a, th->damage));
+			hurt(d, power(a, a->move_power));
 			add_heat(a, th->heat);
-			match.shake = 8;
+			match.shake = a->move_idx == MV_FINISHER ? 12 : 8;
 			sfx(SFX_SLAM);
-			if (th == &throws[T_DRIVER]) a->heat = 0;
+			if (a->move_idx == MV_FINISHER) a->heat = 0;
 		}
 		a->throw_key++;
 		a->throw_t = 0;
@@ -204,6 +281,11 @@ static void throw_step(Fighter *a) {
 			d->yaw = (a->yaw + last->dyaw) & 4095;
 			d->outside = a->outside; d->gy = a->gy;
 			int p = last->def.pitch & 4095;
+			if (th->def_ends_up) {
+				go(d, S_HIT, A_HIT);
+				go(a, S_IDLE, A_IDLE);
+				return;
+			}
 			go(d, S_DOWN, -1);
 			d->anim.pitch = 1024; d->anim.drop = 296;
 			d->root.pitch = p;
@@ -246,26 +328,12 @@ static void resolve_tieup(Fighter *f) {
 	int gf = f->mash * 4 + f->heat / 5 + rnd(24) - f->damage / 40 + 6;
 	int go_ = o->mash * 4 + o->heat / 5 + rnd(24) - o->damage / 40;
 	Fighter *w = gf >= go_ ? f : o, *l = w->opp;
+	int margin = gf >= go_ ? gf - go_ : go_ - gf;
 	int wish = w->ai_plan;
-	if (wish == W_FINISH && w->heat < 100) wish = W_SLAM;
-	if (wish == W_NONE) wish = W_SLAM;
-	/* the winner is the attacker from here */
+	/* a clear win (or the crowd behind him) gets the strong version */
+	int strong = margin >= 14 || w->heat >= 60;
 	w->yaw = angle_to(w, l);
-	if ((wish == W_SLAM || wish == W_SUPLEX || wish == W_FINISH) && l->weight > w->weight + 130 && l->weight > 330) {
-		banner("TOO HEAVY!");
-		go(l, S_IDLE, A_IDLE);
-		go(w, S_HIT, A_HIT);
-		return;
-	}
-	switch (wish) {
-	case W_SUPLEX: start_throw(w, T_SUPLEX); break;
-	case W_DDT: start_throw(w, T_DDT); break;
-	case W_FINISH: start_throw(w, T_DRIVER); break;
-	case W_HEADBUTT:
-		go(l, S_IDLE, A_IDLE);
-		start_strike(w, SK_HEADBUTT);
-		break;
-	case W_WHIP: {
+	if (wish == W_WHIP) {
 		go(w, S_IDLE, A_IDLE);
 		l->yaw = w->yaw;
 		l->vx = isin(w->yaw) * run_speed(l) >> 12;
@@ -273,10 +341,13 @@ static void resolve_tieup(Fighter *f) {
 		go(l, S_WHIPPED, A_RUN);
 		l->timer = 0;
 		banner("IRISH WHIP");
-		break;
+		return;
 	}
-	default: start_throw(w, T_SLAM); break;
-	}
+	int idx;
+	if (wish == W_FINISH) idx = w->heat >= 100 ? MV_FINISHER : MV_STRONG_B;
+	else if (wish == W_NONE) idx = strong ? MV_STRONG_A : MV_WEAK_A;
+	else idx = (strong ? MV_STRONG_A : MV_WEAK_A) + (wish - 1);
+	do_move(w, idx);
 }
 
 /* ---- pins ----------------------------------------------------------------------------------------------------------- */
@@ -454,6 +525,12 @@ void fighter_update(Fighter *f) {
 	case S_RUN:
 		if (!(f->keys & K_RUN) || f->outside) { go(f, S_IDLE, A_IDLE); break; }
 		if (f->pressed & (K_STRIKE | K_KICK)) { start_strike(f, SK_CLOTHES); break; }
+		if ((f->pressed & K_GRAB) && upright(o) && same_level(f, o) && dist_to(f, o) < 320 && facing_ok(f, o, 600)) {
+			f->vx = f->vz = 0;
+			go_together(f, o, 0);
+			do_move(f, MV_RUNNING);
+			break;
+		}
 		run_step(f, 0);
 		break;
 	case S_WHIPPED:
@@ -467,6 +544,13 @@ void fighter_update(Fighter *f) {
 		break;
 	}
 	case S_REACH:
+		if (f->anim.key == 1 && f->timer < 30 && upright(o) && o->state != S_RUN && o->state != S_WHIPPED && same_level(f, o) &&
+		    dist_to(f, o) < 300 && facing_ok(f, o, 700) && facing_away(o, f)) {
+			/* from behind: no struggle */
+			go_together(f, o, 1);
+			do_move(f, dir_of(f) ? MV_BACK_B : MV_BACK_A);
+			break;
+		}
 		if (f->anim.key == 1 && f->timer < 30 && (upright(o) && o->state != S_RUN) && same_level(f, o) && dist_to(f, o) < 300 && facing_ok(f, o, 700)) {
 			start_tieup(f, o);
 			break;
@@ -648,11 +732,12 @@ void cpu_think(Fighter *f) {
 		return;                                     /* (decided at the pin's start) */
 	case S_TIEUP: case S_TIED:
 		if (rnd(4) == 0) {
-			static const uint16_t picks[] = { K_GRAB, K_GRAB, K_KICK, K_STRIKE, K_RUN, K_GRAB };
-			uint16_t k = picks[rnd(6)];
-			if (f->heat >= 100 && rnd(2)) k = K_TAUNT;
+			static const uint16_t picks[] = { K_GRAB, K_GRAB, K_STRIKE, K_STRIKE, K_RUN, K_GRAB, K_STRIKE };
+			static const uint16_t dirs[] = { 0, K_UP, K_LEFT, K_DOWN };
+			uint16_t k = picks[rnd(7)];
+			if (f->heat >= 100 && rnd(3)) k = K_TAUNT;
+			f->keys |= dirs[rnd(4)];
 			press(f, k);
-			if (k == K_GRAB && rnd(2)) f->keys |= K_UP;
 		}
 		return;
 	case S_IDLE: case S_WALK:

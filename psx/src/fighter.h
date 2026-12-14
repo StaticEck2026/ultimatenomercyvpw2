@@ -48,6 +48,9 @@ struct Fighter {
 	int combo;             /* strikes taken in a row */
 	int hit_done;          /* this strike has landed */
 	int strike_kind;
+	int move_power;         /* the move being done: its damage and name */
+	const char *move_name;
+	int move_idx;
 	const Throw *throw_;
 	int throw_key, throw_t;
 	int mash;              /* button presses in the tie-up / under a pin */

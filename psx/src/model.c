@@ -45,7 +45,7 @@ static int pack_clut(Packer *p, int slot, int n, int *ox, int *oy) {
 	return 1;
 }
 
-int model_from_blob(Model *m, uint8_t *blob, int size, int slot) {
+int model_from_blob(Model *m, uint8_t *blob, int size, int slot, int version) {
 	uint8_t *q = blob, *end = blob + size;
 	Packer pk;
 	memset(&pk, 0, sizeof pk);
@@ -57,6 +57,16 @@ int model_from_blob(Model *m, uint8_t *blob, int size, int slot) {
 	q += 8;
 	memcpy(m->pivot, q, sizeof(SVECTOR) * NBONES);
 	q += sizeof(SVECTOR) * NBONES;
+	m->has_moves = 0;
+	if (version >= 2) {
+		int n = ((uint16_t *)q)[0];
+		q += 4;
+		if (n > NMOVES) return 0;
+		memcpy(m->moves, q, n * sizeof(MoveDef));
+		for (int i = 0; i < n; i++) m->moves[i].name[19] = 0;
+		m->has_moves = n == NMOVES;
+		q += n * sizeof(MoveDef);
+	}
 	for (int i = 0; i < m->ntex; i++) {
 		int mode = q[0], w = ((uint16_t *)q)[1], h = ((uint16_t *)q)[2];
 		int n = mode ? 256 : 16;

@@ -43,6 +43,8 @@ typedef struct {
 	int16_t damage;
 	int16_t heat;
 	uint8_t att_ends_down;    /* the attacker lands down too (a suplex) */
+	uint8_t def_ends_up;      /* the defender ends on his feet (a hold) */
+	uint8_t hold_key;         /* a hold: the key he is held in (escapable, damage over time) */
 	const char *name;
 } Throw;
 
@@ -50,7 +52,10 @@ enum { A_IDLE, A_WALK, A_RUN, A_PUNCH, A_KICK, A_REACH, A_TIEUP, A_HIT, A_KNOCKD
        A_TAUNT, A_CLOTHES, A_ELBOWDROP, A_HEADBUTT, A_DIZZY, A_ROLL, A_REFSLAP, A_REFOUT, NANIMS };
 extern const Anim anims[NANIMS];
 
-enum { T_SLAM, T_SUPLEX, T_DRIVER, T_DDT, NTHROWS };
+enum { T_SLAM, T_SUPLEX, T_DRIVER, T_DDT, T_LIFT, T_TAKEDOWN, T_HOLD, NTHROWS };
+
+/* a move's animation kind (MoveDef.arc), and the throw that plays it */
+enum { ARC_STRIKE, ARC_SLAM, ARC_SUPLEX, ARC_DDT, ARC_DRIVER, ARC_LIFT, ARC_HOLD, ARC_TAKEDOWN, ARC_NAME };
 extern const Throw throws[NTHROWS];
 
 /* the state of a playing animation */
