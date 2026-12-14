@@ -796,7 +796,7 @@ impl App {
         limbs.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
         for (d, limb) in limbs {
             if let (Some((pa, _)), Some((pb, _))) = (self.cam.project(limb.a, w, h), self.cam.project(limb.b, w, h)) {
-                let r = limb.radius * self.cam.scale_at(d, h);
+                let r = limb.radius * self.cam.scale_at(d, w.min(h));
                 let c = Color32::from_rgb(limb.colour[0], limb.colour[1], limb.colour[2]);
                 painter.line_segment([to(pa), to(pb)], Stroke::new(2.0 * r, c));
                 painter.circle_filled(to(pa), r, c);
@@ -963,6 +963,9 @@ impl eframe::App for App {
         }
         if self.playing {
             ctx.request_repaint();
+        } else if platform::PHONE {
+            // (a file picked, or a save to Downloads finished, comes as a note: looked for twice a second)
+            ctx.request_repaint_after(std::time::Duration::from_millis(500));
         }
     }
 }

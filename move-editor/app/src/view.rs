@@ -33,11 +33,12 @@ impl Camera {
         if depth < 10.0 {
             return None;
         }
-        let f = h * 1.1 / depth;
+        let f = w.min(h) * 1.1 / depth;
         Some(([w / 2.0 + x1 * f, h / 2.0 - y2 * f], depth))
     }
-    pub fn scale_at(&self, depth: f32, h: f32) -> f32 {
-        h * 1.1 / depth
+    /// pixels a unit at a depth (`side`: the view's shorter side, as project uses it)
+    pub fn scale_at(&self, depth: f32, side: f32) -> f32 {
+        side * 1.1 / depth
     }
 }
 
@@ -188,8 +189,8 @@ pub fn snapshot(cam: &Camera, men: &[(Pose, Placement)], w: usize, h: usize) -> 
     let (wf, hf) = (w as f32, h as f32);
     let seg = |a: [f32; 3], b: [f32; 3], r: f32, col: [u8; 3], rgb: &mut Vec<u8>, zb: &mut Vec<f32>| {
         let (Some((pa, da)), Some((pb, db))) = (cam.project(a, wf, hf), cam.project(b, wf, hf)) else { return };
-        let ra = r * cam.scale_at(da, hf);
-        let rb = r * cam.scale_at(db, hf);
+        let ra = r * cam.scale_at(da, wf.min(hf));
+        let rb = r * cam.scale_at(db, wf.min(hf));
         let rmax = ra.max(rb).max(0.6);
         let x0 = (pa[0].min(pb[0]) - rmax).floor().max(0.0) as i32;
         let x1 = (pa[0].max(pb[0]) + rmax).ceil().min(wf - 1.0) as i32;
