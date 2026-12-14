@@ -52,6 +52,7 @@ int model_from_blob(Model *m, uint8_t *blob, int size, int slot) {
 	m->nparts = ((uint16_t *)q)[0];
 	m->ntex = ((uint16_t *)q)[1];
 	m->stand_h = ((int16_t *)q)[2];
+	m->weight = ((int16_t *)q)[3];
 	if (m->nparts > MAX_PARTS || m->ntex > MAX_TEX) return 0;
 	q += 8;
 	memcpy(m->pivot, q, sizeof(SVECTOR) * NBONES);
@@ -188,7 +189,8 @@ char *model_draw(Model *m, Root *root, Pose *pose, uint32_t *ot, int ot_len, cha
 				POLY_GT3 *g = (POLY_GT3 *)pri;
 				setPolyGT3(g);
 				gte_stsxy3(&g->x0, &g->x1, &g->x2);
-				if ((unsigned)(g->x0 + 512) > 1536 || (unsigned)(g->x1 + 512) > 1536 || (unsigned)(g->x2 + 512) > 1536) continue;
+				if ((unsigned)(g->x0 + 512) > 1536 || (unsigned)(g->x1 + 512) > 1536 || (unsigned)(g->x2 + 512) > 1536 ||
+				    (unsigned)(g->y0 + 512) > 1280 || (unsigned)(g->y1 + 512) > 1280 || (unsigned)(g->y2 + 512) > 1280) continue;
 				setRGB0(g, SHADE(s0, 128), SHADE(s0, 128), SHADE(s0, 128));
 				setRGB1(g, SHADE(s1, 128), SHADE(s1, 128), SHADE(s1, 128));
 				setRGB2(g, SHADE(s2, 128), SHADE(s2, 128), SHADE(s2, 128));
@@ -201,7 +203,8 @@ char *model_draw(Model *m, Root *root, Pose *pose, uint32_t *ot, int ot_len, cha
 				POLY_G3 *g = (POLY_G3 *)pri;
 				setPolyG3(g);
 				gte_stsxy3(&g->x0, &g->x1, &g->x2);
-				if ((unsigned)(g->x0 + 512) > 1536 || (unsigned)(g->x1 + 512) > 1536 || (unsigned)(g->x2 + 512) > 1536) continue;
+				if ((unsigned)(g->x0 + 512) > 1536 || (unsigned)(g->x1 + 512) > 1536 || (unsigned)(g->x2 + 512) > 1536 ||
+				    (unsigned)(g->y0 + 512) > 1280 || (unsigned)(g->y1 + 512) > 1280 || (unsigned)(g->y2 + 512) > 1280) continue;
 				setRGB0(g, SHADE(s0, p->r), SHADE(s0, p->g), SHADE(s0, p->b));
 				setRGB1(g, SHADE(s1, p->r), SHADE(s1, p->g), SHADE(s1, p->b));
 				setRGB2(g, SHADE(s2, p->r), SHADE(s2, p->g), SHADE(s2, p->b));

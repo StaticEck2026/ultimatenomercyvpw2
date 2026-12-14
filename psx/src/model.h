@@ -42,6 +42,7 @@ typedef struct {
 typedef struct {
 	int nparts, ntex;
 	int stand_h;                /* pelvis pivot to the soles */
+	int weight;                 /* pounds (0: not known) */
 	SVECTOR pivot[NBONES];
 	Part part[MAX_PARTS];
 	TexRef tex[MAX_TEX];

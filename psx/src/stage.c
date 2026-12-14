@@ -158,18 +158,20 @@ char *stage_draw(uint32_t *ot, int ot_len, char *pri, int flash) {
 }
 
 /* a dark disc under a wrestler, subtracted from what is under it */
-char *shadow_draw(uint32_t *ot, int ot_len, char *pri, int x, int z, int r) {
+char *shadow_draw(uint32_t *ot, int ot_len, char *pri, int x, int z, int r, int gy) {
 	ot_len_ = ot_len;
 	gte_SetRotMatrix(&view_mtx);
 	gte_SetTransMatrix(&view_mtx);
 	char *start = pri;
+	/* an octagon as four quads fanned from the centre: centre, then three corners each */
+	SVECTOR c = { x, MAT_Y - 2 + gy, z }, p[8];
 	for (int i = 0; i < 8; i++) {
-		SVECTOR c = { x, MAT_Y - 2, z };
-		SVECTOR a = { x + (icos(i * 512) * r >> 12), MAT_Y - 2, z + (isin(i * 512) * r >> 12) };
-		SVECTOR b = { x + (icos((i + 1) * 512) * r >> 12), MAT_Y - 2, z + (isin((i + 1) * 512) * r >> 12) };
-		pri = quad(pri, ot, &c, &b, &b, &a, 40, 40, 40, 8);
-		pri = quad(pri, ot, &c, &a, &a, &b, 40, 40, 40, 8);
+		p[i].vx = x + (icos(i * 512) * r >> 12);
+		p[i].vy = MAT_Y - 2 + gy;
+		p[i].vz = z + (isin(i * 512) * r >> 12);
 	}
+	for (int i = 0; i < 8; i += 2)
+		pri = quad(pri, ot, &c, &p[i], &p[i + 1], &p[(i + 2) & 7], 40, 40, 40, 8);
 	for (POLY_F4 *p = (POLY_F4 *)start; (char *)p < pri; p++) setSemiTrans(p, 1);
 	return pri;
 }

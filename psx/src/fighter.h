@@ -7,10 +7,13 @@
 #include "anim.h"
 
 #define RING_HALF   1200      /* the ropes' inner edge, from the centre */
+#define APRON_EDGE  1380      /* the apron's outer edge */
+#define FLOOR_Y     260       /* the floor, below the mat */
+#define FLOOR_HALF  2300      /* the barricade */
 
 enum {
 	S_IDLE, S_WALK, S_RUN, S_STRIKE, S_REACH, S_TIEUP, S_TIED, S_THROW, S_THROWN, S_HIT, S_KNOCKDOWN, S_DOWN, S_GETUP,
-	S_GROUND_ATK, S_PIN, S_PINNED, S_TAUNT, S_WHIPPED, S_DIZZY, S_WIN, S_LOSE
+	S_GROUND_ATK, S_PIN, S_PINNED, S_TAUNT, S_WHIPPED, S_DIZZY, S_WIN, S_LOSE, S_ROLL
 };
 
 /* buttons (logical, after the pad mapping) */
@@ -30,6 +33,11 @@ struct Fighter {
 	Model *model;
 	const char *name;
 	int x, z;              /* ground point */
+	int gy;                /* the ground's height under him: 0 on the mat, FLOOR_Y outside */
+	int outside;           /* on the floor */
+	int edge_push;         /* frames pushing against the ropes / the apron */
+	int roll_x0, roll_z0, roll_x1, roll_z1, roll_in;
+	int weight;            /* pounds: hits harder, moves slower, harder to lift */
 	int yaw;
 	int vx, vz;            /* running velocity */
 	int state, timer;
@@ -56,6 +64,8 @@ typedef struct {
 	int over;
 	Fighter *winner;
 	int count;             /* the referee's count: 0..3 */
+	int out_count, out_timer;   /* the count-out: 0..10 */
+	const char *method;    /* how it ended */
 	int count_timer;
 	const char *banner;    /* a move's name, shown for a while */
 	int banner_timer;
@@ -64,7 +74,22 @@ typedef struct {
 
 extern MatchState match;
 
-void fighter_init(Fighter *f, int id, Model *m, const char *name, int x, int cpu);
+void fighter_init(Fighter *f, int id, Model *m, const char *name, int x, int cpu, int weight);
+
+/* the referee: he walks to the action; a pin is counted only once he is down beside it */
+typedef struct {
+	Model *model;
+	int x, z, yaw;
+	Player anim;
+	int mode;              /* 0 watching, 1 counting a pin, 2 counting out */
+	int ready;             /* down at the pin */
+	int slap;              /* frames since his hand hit the mat */
+	Root root;
+} Referee;
+extern Referee ref;
+void referee_update(Fighter *a, Fighter *b);
+void fighters_separate(Fighter *a, Fighter *b);
+void match_rules(Fighter *a, Fighter *b);
 void fighter_update(Fighter *f);
 void fighter_pose_root(Fighter *f);
 void cpu_think(Fighter *f);

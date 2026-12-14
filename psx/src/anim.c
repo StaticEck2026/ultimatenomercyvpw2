@@ -40,6 +40,9 @@ const Pose poses[NPOSES] = {
 	[P_HEADBUTT]   = POSE(Z0, R(-40,0,0), R(-30,0,0), R(70,0,-10), R(50,0,0), R(70,0,10), R(50,0,0), R(30,0,3), R(-30,0,0), R(-10,0,-3), R(-30,0,0)),
 	[P_ARMS_OUT]   = POSE(Z0, R(0,0,0), R(0,0,0), R(0,0,80), R(10,0,0), R(0,0,-80), R(10,0,0), R(0,0,6), R(0,0,0), R(0,0,-6), R(0,0,0)),
 	[P_DIVE]       = POSE(Z0, R(-10,0,0), R(-20,0,0), R(150,0,6), R(20,0,0), R(150,0,-6), R(20,0,0), R(-10,0,6), R(-30,0,0), R(-10,0,-6), R(-30,0,0)),
+	[P_REF_UP]     = POSE(Z0, R(-30,0,0), R(10,0,0), R(165,0,6), R(10,0,0), R(50,0,-10), R(60,0,0), R(90,0,6), R(-90,0,0), R(4,0,-6), R(-90,0,0)),
+	[P_REF_DOWN]   = POSE(Z0, R(-70,0,0), R(20,0,0), R(60,0,6), R(0,0,0), R(50,0,-10), R(60,0,0), R(90,0,6), R(-90,0,0), R(4,0,-6), R(-90,0,0)),
+	[P_REF_POINT]  = POSE(Z0, R(-6,0,0), R(4,0,0), R(150,0,30), R(0,0,0), R(6,0,-10), R(25,0,0), R(14,0,3), R(-22,0,0), R(14,0,-3), R(-22,0,0)),
 };
 
 /* single animations: pose, frames, drop, pitch, fwd */
@@ -61,6 +64,12 @@ static const Key k_clothes[] = { {P_CLOTHES, 6, 20, 0, 0}, {P_CLOTHES, 12, 20, 0
 static const Key k_elbow[] = { {P_STOMP_UP, 8, -40, 0, 0}, {P_DIVE, 8, 200, 600, 120}, {P_DIVE, 6, 296, 1024, 150},
                                {P_LIMP, 10, 296, 1024, 150}, {P_TUCK, 10, 250, 700, 150}, {P_KNEEL, 10, 150, 0, 150}, {P_STAND, 10, 0, 0, 150} };
 static const Key k_headbutt[] = { {P_TIEUP, 4, 20, 0, 0}, {P_HEADBUTT, 4, 20, 0, 10}, {P_HEADBUTT, 6, 20, 0, 10}, {P_STAND, 8, 0, 0, 0} };
+/* rolling under the bottom rope (in or out): down, over, up */
+static const Key k_roll[] = { {P_CROUCH, 8, 160, 0, 0}, {P_TUCK, 8, 260, 700, 0}, {P_ARMS_OUT, 8, 296, 1024, 0},
+                              {P_TUCK, 8, 250, 700, 0}, {P_KNEEL, 8, 150, 0, 0}, {P_STAND, 8, 0, 0, 0} };
+/* the referee: hand up, slap the mat (40 frames: one count) */
+static const Key k_refslap[] = { {P_REF_UP, 30, 150, 0, 0}, {P_REF_DOWN, 6, 150, 0, 0}, {P_REF_DOWN, 4, 150, 0, 0} };
+static const Key k_refout[] = { {P_REF_POINT, 15, 0, 0, 0}, {P_STAND, 15, 0, 0, 0} };
 static const Key k_dizzy[] = { {P_HIT2, 16, 10, 0, 0}, {P_LIMP, 16, 10, 0, 0} };
 
 #define A(k, loop) { k, sizeof k / sizeof k[0], loop }
@@ -69,7 +78,7 @@ const Anim anims[NANIMS] = {
 	[A_REACH] = A(k_reach, 0), [A_TIEUP] = A(k_tieup, 1), [A_HIT] = A(k_hit, 0), [A_KNOCKDOWN] = A(k_knockdown, 0),
 	[A_DOWN] = A(k_down, 1), [A_GETUP] = A(k_getup, 0), [A_STOMP] = A(k_stomp, 0), [A_PIN] = A(k_pin, 0),
 	[A_TAUNT] = A(k_taunt, 0), [A_CLOTHES] = A(k_clothes, 0), [A_ELBOWDROP] = A(k_elbow, 0), [A_HEADBUTT] = A(k_headbutt, 0),
-	[A_DIZZY] = A(k_dizzy, 1),
+	[A_DIZZY] = A(k_dizzy, 1), [A_ROLL] = A(k_roll, 0), [A_REFSLAP] = A(k_refslap, 0), [A_REFOUT] = A(k_refout, 1),
 };
 
 /* throws: attacker key, defender key, defender's pelvis from the attacker's ground point (x, y, z), his yaw */

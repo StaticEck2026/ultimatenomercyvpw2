@@ -22,7 +22,7 @@ them into the PS1 engine's format (psx/src/model.h):
 ROSTER.BIN (little-endian):
   header (2048 bytes, one CD sector): "UNMR", u16 count, u16 version (1), then count x {char name[20], u32 sector, u32 size}
   each wrestler's blob starts on a 2048-byte sector boundary:
-    u16 nparts, u16 ntex, s16 stand_h (pelvis pivot to the soles), s16 0
+    u16 nparts, u16 ntex, s16 stand_h (pelvis pivot to the soles), s16 weight (pounds; 0 unknown)
     SVECTOR pivots[11] (x, y, z, 0: each bone's pivot in the model's rest pose)
     ntex x { u8 mode (0 4-bit, 1 8-bit), u8 0, u16 w, u16 h, u16 0, u16 clut[16 | 256], pixels (padded to 4 bytes) }
     nparts x { u8 bone, u8 tex (0xFF none), u16 nv, u16 nt, u8 r, g, b, 0,
@@ -179,7 +179,7 @@ def model_of(nm, C, costume):
         if p: parts.append(p)
     return parts
 
-def blob_of(parts):
+def blob_of(parts, weight=0):
     by_bone = {}
     for p in parts:
         b = PART_BONE.get(p["k"])
@@ -201,7 +201,7 @@ def blob_of(parts):
         ts = b"".join(struct.pack("<BBBBBBBBBBH", t[0], t[1], t[2], 0, us[0], vs_[0], us[1], vs_[1], us[2], vs_[2], 0)
                       for t, us, vs_ in p["tris"])
         out_parts += h + vs + ts
-    head = struct.pack("<HHhh", len(parts), len(texs), stand_h, 0)
+    head = struct.pack("<HHhh", len(parts), len(texs), stand_h, weight)
     head += b"".join(struct.pack("<hhhh", x, y, z, 0) for x, y, z in piv)
     return head + b"".join(texs) + out_parts
 
@@ -221,7 +221,8 @@ def main():
             print("ordinal %d: skipped (%s)" % (s["ordinal"], e)); continue
         if len(parts) < 8: continue                 # (no body: not a wrestler)
         name = G.text(c["name"]).upper()[:19]
-        blobs.append(blob_of(parts)); entries.append(name)
+        w = c["struct"]["weight"]
+        blobs.append(blob_of(parts, w if 90 < w < 700 else 0)); entries.append(name)
     hdr = b"UNMR" + struct.pack("<HH", len(entries), VERSION)
     body = b""; sector = 1
     tab = b""

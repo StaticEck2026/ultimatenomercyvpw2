@@ -7,6 +7,7 @@
 #include "sound.h"
 
 MatchState match;
+Referee ref;
 
 #define WALK_SPEED   15
 #define RUN_SPEED    40
@@ -36,6 +37,12 @@ static int upright(Fighter *f) {
 }
 
 static int lying(Fighter *f) { return f->state == S_DOWN; }
+static int same_level(Fighter *f, Fighter *o) { return f->outside == o->outside && f->state != S_ROLL && o->state != S_ROLL; }
+
+/* weight: 240 lb is the norm. Heavier hits harder and moves slower. */
+static int walk_speed(Fighter *f) { int v = WALK_SPEED * (620 - f->weight) / 380; return v < 10 ? 10 : v > 19 ? 19 : v; }
+static int run_speed(Fighter *f)  { int v = RUN_SPEED * (620 - f->weight) / 380; return v < 30 ? 30 : v > 48 ? 48 : v; }
+static int power(Fighter *f, int dmg) { return dmg * (f->weight + 260) / 500; }
 
 static void set_anim(Fighter *f, int a) {
 	anim_start(&f->anim, &anims[a]);
@@ -63,9 +70,10 @@ static void hurt(Fighter *f, int dmg) {
 	f->flash = 6;
 }
 
-void fighter_init(Fighter *f, int id, Model *m, const char *name, int x, int cpu) {
+void fighter_init(Fighter *f, int id, Model *m, const char *name, int x, int cpu, int weight) {
 	memset(f, 0, sizeof *f);
 	f->id = id; f->model = m; f->name = name; f->cpu = cpu;
+	f->weight = weight > 90 && weight < 700 ? weight : 240;
 	f->x = x; f->z = 0;
 	f->yaw = x < 0 ? 1024 : 3072;
 	f->anim.cur = poses[P_STAND];
@@ -96,15 +104,15 @@ static void land_strike(Fighter *f) {
 	int k = f->strike_kind;
 	int ground = k == SK_STOMP || k == SK_ELBOW;
 	if (ground) {
-		if (!lying(o)) return;
+		if (!lying(o) || !same_level(f, o)) return;
 		/* anywhere along his body */
 		if (dist_to(f, o) > strike_tab[k].range) return;
 	} else {
-		if (!upright(o)) return;
+		if (!upright(o) || !same_level(f, o)) return;
 		if (dist_to(f, o) > strike_tab[k].range || !facing_ok(f, o, 600)) return;
 	}
 	f->hit_done = 1;
-	hurt(o, strike_tab[k].dmg);
+	hurt(o, power(f, strike_tab[k].dmg));
 	add_heat(f, strike_tab[k].heat);
 	match.shake = ground ? 4 : 2;
 	sfx(k == SK_PUNCH ? SFX_PUNCH : SFX_SLAM);
@@ -179,7 +187,7 @@ static void throw_step(Fighter *a) {
 	const Throw *th = a->throw_;
 	if (a->throw_key < 0 || a->throw_t >= th->k[a->throw_key].att.frames) {
 		if (a->throw_key >= 0 && a->throw_key == th->hit_key) {
-			hurt(d, th->damage);
+			hurt(d, power(a, th->damage));
 			add_heat(a, th->heat);
 			match.shake = 8;
 			sfx(SFX_SLAM);
@@ -194,6 +202,7 @@ static void throw_step(Fighter *a) {
 			d->x = a->x + ((last->dx * c + last->dz * s) >> 12);
 			d->z = a->z + ((-last->dx * s + last->dz * c) >> 12);
 			d->yaw = (a->yaw + last->dyaw) & 4095;
+			d->outside = a->outside; d->gy = a->gy;
 			int p = last->def.pitch & 4095;
 			go(d, S_DOWN, -1);
 			d->anim.pitch = 1024; d->anim.drop = 296;
@@ -226,7 +235,7 @@ static void throw_step(Fighter *a) {
 	int s = isin(a->yaw), c = icos(a->yaw);
 	d->root.pos.vx = a->x + ((dx * c + dz * s) >> 12);
 	d->root.pos.vz = a->z + ((-dx * s + dz * c) >> 12);
-	d->root.pos.vy = dy;
+	d->root.pos.vy = dy + a->gy;
 	d->root.yaw = (a->yaw + dyaw) & 4095;
 	d->root.pitch = d->anim.pitch;
 	d->root.roll = 0;
@@ -242,6 +251,12 @@ static void resolve_tieup(Fighter *f) {
 	if (wish == W_NONE) wish = W_SLAM;
 	/* the winner is the attacker from here */
 	w->yaw = angle_to(w, l);
+	if ((wish == W_SLAM || wish == W_SUPLEX || wish == W_FINISH) && l->weight > w->weight + 130 && l->weight > 330) {
+		banner("TOO HEAVY!");
+		go(l, S_IDLE, A_IDLE);
+		go(w, S_HIT, A_HIT);
+		return;
+	}
 	switch (wish) {
 	case W_SUPLEX: start_throw(w, T_SUPLEX); break;
 	case W_DDT: start_throw(w, T_DDT); break;
@@ -253,8 +268,8 @@ static void resolve_tieup(Fighter *f) {
 	case W_WHIP: {
 		go(w, S_IDLE, A_IDLE);
 		l->yaw = w->yaw;
-		l->vx = isin(w->yaw) * RUN_SPEED >> 12;
-		l->vz = icos(w->yaw) * RUN_SPEED >> 12;
+		l->vx = isin(w->yaw) * run_speed(l) >> 12;
+		l->vz = icos(w->yaw) * run_speed(l) >> 12;
 		go(l, S_WHIPPED, A_RUN);
 		l->timer = 0;
 		banner("IRISH WHIP");
@@ -324,24 +339,75 @@ static void apply_fwd(Fighter *f) {
 	}
 }
 
+/* rolling under the bottom rope: pushing out against the ropes, or in against the apron, for a moment */
+static void start_roll(Fighter *f, int axis, int sign, int in) {
+	f->roll_x0 = f->x; f->roll_z0 = f->z;
+	f->roll_x1 = f->x; f->roll_z1 = f->z;
+	int to = in ? sign * (EDGE - 60) : sign * (APRON_EDGE + 150);
+	if (axis == 0) f->roll_x1 = to; else f->roll_z1 = to;
+	f->roll_in = in;
+	f->yaw = axis == 0 ? (sign > 0 ? (in ? 3072 : 1024) : (in ? 1024 : 3072)) : (sign > 0 ? (in ? 2048 : 0) : (in ? 0 : 2048));
+	f->edge_push = 0;
+	go(f, S_ROLL, A_ROLL);
+}
+
+static int edge_check(Fighter *f) {
+	int ax = f->x < 0 ? -f->x : f->x, az = f->z < 0 ? -f->z : f->z;
+	int sx = f->x < 0 ? -1 : 1, sz = f->z < 0 ? -1 : 1;
+	int px = (f->keys & K_RIGHT) ? 1 : (f->keys & K_LEFT) ? -1 : 0;
+	int pz = (f->keys & K_UP) ? 1 : (f->keys & K_DOWN) ? -1 : 0;
+	int axis = -1, sign = 0;
+	if (!f->outside) {
+		/* at the ropes, pushing out */
+		if (ax >= EDGE - 4 && px == sx) { axis = 0; sign = sx; }
+		else if (az >= EDGE - 4 && pz == sz) { axis = 1; sign = sz; }
+	} else {
+		/* at the apron, pushing in */
+		if (ax <= APRON_EDGE + 70 && az < APRON_EDGE && px == -sx) { axis = 0; sign = sx; }
+		else if (az <= APRON_EDGE + 70 && ax < APRON_EDGE && pz == -sz) { axis = 1; sign = sz; }
+	}
+	if (axis < 0) { f->edge_push = 0; return 0; }
+	if (++f->edge_push < 14) return 0;
+	start_roll(f, axis, sign, f->outside);
+	return 1;
+}
+
+static void roll_step(Fighter *f) {
+	const int n = 48;
+	int t = f->timer > n ? n : f->timer;
+	f->x = f->roll_x0 + (f->roll_x1 - f->roll_x0) * t / n;
+	f->z = f->roll_z0 + (f->roll_z1 - f->roll_z0) * t / n;
+	/* off the apron in the second half going out; up onto it in the first half coming in */
+	if (f->roll_in) f->gy = t < n / 2 ? FLOOR_Y - FLOOR_Y * t * 2 / n : 0;
+	else f->gy = t > n / 2 ? FLOOR_Y * (t - n / 2) * 2 / n : 0;
+	if (f->anim.done) {
+		f->outside = !f->roll_in;
+		f->gy = f->outside ? FLOOR_Y : 0;
+		go(f, S_IDLE, A_IDLE);
+	}
+}
+
 static void control(Fighter *f) {
 	Fighter *o = f->opp;
 	int dir = f->keys & (K_UP | K_DOWN | K_LEFT | K_RIGHT);
 	int d = dist_to(f, o);
 	if (f->pressed & K_TAUNT) { go(f, S_TAUNT, A_TAUNT); return; }
 	if (f->pressed & K_GRAB) {
-		if (lying(o) && d < 360) { start_pin(f); return; }
+		if (lying(o) && d < 360 && same_level(f, o)) {
+			if (f->outside) { banner("NO PINS ON THE FLOOR"); }
+			else { start_pin(f); return; }
+		}
 		go(f, S_REACH, A_REACH);
 		sfx(SFX_WHOOSH);
 		return;
 	}
 	if (f->pressed & K_STRIKE) {
-		if (lying(o) && d < 380) { f->yaw = angle_to(f, o); start_strike(f, SK_STOMP); }
+		if (lying(o) && d < 380 && same_level(f, o)) { f->yaw = angle_to(f, o); start_strike(f, SK_STOMP); }
 		else start_strike(f, SK_PUNCH);
 		return;
 	}
 	if (f->pressed & K_KICK) {
-		if (lying(o) && d < 520) { f->yaw = angle_to(f, o); start_strike(f, SK_ELBOW); }
+		if (lying(o) && d < 520 && same_level(f, o)) { f->yaw = angle_to(f, o); start_strike(f, SK_ELBOW); }
 		else start_strike(f, SK_KICK);
 		return;
 	}
@@ -352,16 +418,19 @@ static void control(Fighter *f) {
 		if (f->keys & K_UP) dz = 1;
 		if (f->keys & K_DOWN) dz = -1;
 		f->yaw = iatan2(dx, dz);
-		f->vx = isin(f->yaw) * RUN_SPEED >> 12;
-		f->vz = icos(f->yaw) * RUN_SPEED >> 12;
+		if (f->outside) { move_by_input(f, walk_speed(f) * 3 / 2); if (f->state != S_WALK) go(f, S_WALK, A_WALK); return; }
+		f->vx = isin(f->yaw) * run_speed(f) >> 12;
+		f->vz = icos(f->yaw) * run_speed(f) >> 12;
 		go(f, S_RUN, A_RUN);
 		return;
 	}
 	if (dir) {
 		if (f->state != S_WALK) go(f, S_WALK, A_WALK);
-		move_by_input(f, WALK_SPEED);
-	} else if (f->state != S_IDLE) {
-		go(f, S_IDLE, A_IDLE);
+		move_by_input(f, walk_speed(f));
+		if (edge_check(f)) return;
+	} else {
+		f->edge_push = 0;
+		if (f->state != S_IDLE) go(f, S_IDLE, A_IDLE);
 	}
 	face_opp(f, 160);
 }
@@ -383,7 +452,7 @@ void fighter_update(Fighter *f) {
 		control(f);
 		break;
 	case S_RUN:
-		if (!(f->keys & K_RUN)) { go(f, S_IDLE, A_IDLE); break; }
+		if (!(f->keys & K_RUN) || f->outside) { go(f, S_IDLE, A_IDLE); break; }
 		if (f->pressed & (K_STRIKE | K_KICK)) { start_strike(f, SK_CLOTHES); break; }
 		run_step(f, 0);
 		break;
@@ -398,11 +467,11 @@ void fighter_update(Fighter *f) {
 		break;
 	}
 	case S_REACH:
-		if (f->anim.key == 1 && f->timer < 30 && (upright(o) && o->state != S_RUN) && dist_to(f, o) < 300 && facing_ok(f, o, 700)) {
+		if (f->anim.key == 1 && f->timer < 30 && (upright(o) && o->state != S_RUN) && same_level(f, o) && dist_to(f, o) < 300 && facing_ok(f, o, 700)) {
 			start_tieup(f, o);
 			break;
 		}
-		if (o->state == S_WHIPPED && f->anim.key == 1 && dist_to(f, o) < 320) {
+		if (o->state == S_WHIPPED && same_level(f, o) && f->anim.key == 1 && dist_to(f, o) < 320) {
 			o->vx = o->vz = 0;
 			f->yaw = angle_to(f, o);
 			o->yaw = (f->yaw + 2048) & 4095;
@@ -459,7 +528,7 @@ void fighter_update(Fighter *f) {
 		if (f->anim.done) { add_heat(f, 25); go(f, S_IDLE, A_IDLE); }
 		break;
 	case S_PIN:
-		match.count_timer++;
+		if (ref.ready) match.count_timer++;
 		if (o->pressed & (K_STRIKE | K_GRAB | K_RUN | K_KICK)) o->mash++;
 		if (match.count_timer >= 40) {
 			match.count_timer = 0;
@@ -468,6 +537,7 @@ void fighter_update(Fighter *f) {
 			if (match.count >= 3) {
 				match.over = 1;
 				match.winner = f;
+				match.method = "PINFALL";
 				go(f, S_WIN, A_TAUNT);
 				o->state = S_LOSE;
 				break;
@@ -481,24 +551,40 @@ void fighter_update(Fighter *f) {
 			if (out) end_pin(f, 1);
 		}
 		break;
+	case S_ROLL:
+		roll_step(f);
+		break;
 	case S_PINNED: case S_WIN: case S_LOSE:
 		break;
 	}
 	anim_step(&f->anim);
-	if (f->state != S_THROWN) apply_fwd(f);
+	if (f->state != S_THROWN && f->state != S_ROLL) apply_fwd(f);
 }
 
 /* keeps them apart, inside the ropes */
 void fighters_separate(Fighter *a, Fighter *b) {
 	for (int i = 0; i < 2; i++) {
 		Fighter *f = i ? b : a;
-		if (f->state == S_THROWN) continue;
-		if (f->x > EDGE) f->x = EDGE;
-		if (f->x < -EDGE) f->x = -EDGE;
-		if (f->z > EDGE) f->z = EDGE;
-		if (f->z < -EDGE) f->z = -EDGE;
+		if (f->state == S_THROWN || f->state == S_ROLL) continue;
+		if (!f->outside) {
+			if (f->x > EDGE) f->x = EDGE;
+			if (f->x < -EDGE) f->x = -EDGE;
+			if (f->z > EDGE) f->z = EDGE;
+			if (f->z < -EDGE) f->z = -EDGE;
+		} else {
+			const int out = APRON_EDGE + 60;
+			int ax = f->x < 0 ? -f->x : f->x, az = f->z < 0 ? -f->z : f->z;
+			if (ax < out && az < out) {                 /* (against the apron: out to the nearer side) */
+				if (out - ax < out - az) f->x = f->x < 0 ? -out : out;
+				else f->z = f->z < 0 ? -out : out;
+			}
+			if (f->x > FLOOR_HALF) f->x = FLOOR_HALF;
+			if (f->x < -FLOOR_HALF) f->x = -FLOOR_HALF;
+			if (f->z > FLOOR_HALF) f->z = FLOOR_HALF;
+			if (f->z < -FLOOR_HALF) f->z = -FLOOR_HALF;
+		}
 	}
-	if (!upright(a) || !upright(b)) return;
+	if (!upright(a) || !upright(b) || !same_level(a, b)) return;
 	int dx = b->x - a->x, dz = b->z - a->z;
 	int d = isqrt32(dx * dx + dz * dz);
 	if (d >= BODY_GAP) return;
@@ -512,12 +598,12 @@ void fighter_pose_root(Fighter *f) {
 	if (f->state == S_THROWN) return;               /* (throw_step placed him) */
 	f->root.pos.vx = f->x;
 	f->root.pos.vz = f->z;
-	f->root.pos.vy = -f->model->stand_h + f->anim.drop;
+	f->root.pos.vy = -f->model->stand_h + f->anim.drop + f->gy;
 	f->root.yaw = f->yaw;
 	f->root.pitch = (f->ai_plan < 0 && f->anim.pitch) ? -f->anim.pitch : f->anim.pitch;
 	f->root.roll = 0;
 	if (f->state == S_PINNED) {
-		f->root.pos.vy = -56;
+		f->root.pos.vy = -56 + f->gy;
 		f->root.pitch = f->ai_plan < 0 ? -1024 : 1024;
 	}
 }
@@ -530,6 +616,24 @@ static void walk_toward(Fighter *f, int tx, int tz) {
 	int ax = dx < 0 ? -dx : dx, az = dz < 0 ? -dz : dz;
 	if (ax > 40 && ax * 2 > az) f->keys |= dx > 0 ? K_RIGHT : K_LEFT;
 	if (az > 40 && az * 2 > ax) f->keys |= dz > 0 ? K_UP : K_DOWN;
+}
+
+/* walks to the nearest side of the ring and pushes through: in from the floor, or out under the ropes */
+static void cpu_to_ring(Fighter *f, int in) {
+	Fighter *o = f->opp;
+	int bx = in ? f->x : o->x, bz = in ? f->z : o->z;
+	int ax = bx < 0 ? -bx : bx, az = bz < 0 ? -bz : bz;
+	int axis = ax >= az ? 0 : 1, sign = (axis == 0 ? bx : bz) < 0 ? -1 : 1;
+	int tx, tz;
+	int lim = APRON_EDGE - 250;
+	int edge = in ? APRON_EDGE + 60 : EDGE;
+	if (axis == 0) { tx = sign * edge; tz = f->z > lim ? lim : f->z < -lim ? -lim : f->z; }
+	else { tz = sign * edge; tx = f->x > lim ? lim : f->x < -lim ? -lim : f->x; }
+	int dx = tx - f->x, dz = tz - f->z;
+	if ((dx < 0 ? -dx : dx) + (dz < 0 ? -dz : dz) > 60) { walk_toward(f, tx, tz); return; }
+	/* there: push through */
+	int k = axis == 0 ? ((sign > 0) != in ? K_RIGHT : K_LEFT) : ((sign > 0) != in ? K_UP : K_DOWN);
+	f->keys |= k;
 }
 
 void cpu_think(Fighter *f) {
@@ -561,6 +665,19 @@ void cpu_think(Fighter *f) {
 	default:
 		return;
 	}
+	if (f->outside != o->outside && o->state != S_ROLL) {
+		if (f->outside) {
+			/* back in before the count runs out (or chase him back in) */
+			if (match.out_count < 3 && rnd(3) == 0 && !o->outside) return;
+			cpu_to_ring(f, 1);
+		} else if (match.out_count < 4 && f->ai_plan != 2 && rnd(90) == 0) {
+			f->ai_plan = 2;                              /* (decides to follow him out) */
+		} else if (f->ai_plan == 2) {
+			cpu_to_ring(f, 0);
+		} else if (rnd(8) == 0) press(f, K_TAUNT);
+		return;
+	}
+	if (f->ai_plan == 2) f->ai_plan = 0;
 	int d = dist_to(f, o);
 	if (o->state == S_WHIPPED) {
 		if (d < 340 && facing_ok(f, o, 600) && f->ai_timer == 0) { press(f, rnd(2) ? K_STRIKE : K_GRAB); f->ai_timer = 20; }
@@ -590,4 +707,86 @@ void cpu_think(Fighter *f) {
 	else if (r < 82) press(f, K_GRAB);
 	else if (r < 92) { f->keys |= rnd(2) ? K_LEFT : K_RIGHT; }
 	f->ai_timer = 18 + rnd(26);
+}
+
+/* ---- the rules: the count-out ---------------------------------------------------------------------------------------- */
+void match_rules(Fighter *a, Fighter *b) {
+	if (match.over) return;
+	if (!a->outside && !b->outside && a->state != S_ROLL && b->state != S_ROLL) { match.out_count = 0; match.out_timer = 0; return; }
+	if (a->state == S_PIN || b->state == S_PIN) return;
+	if (++match.out_timer < 30) return;
+	match.out_timer = 0;
+	match.out_count++;
+	sfx(SFX_COUNT);
+	if (match.out_count < 10) return;
+	match.over = 1;
+	int ao = a->outside, bo = b->outside;
+	if (ao && bo) { match.winner = 0; match.method = "DOUBLE COUNT-OUT"; return; }
+	match.winner = ao ? b : a;
+	match.method = "COUNT-OUT";
+	go(match.winner, S_WIN, A_TAUNT);
+}
+
+/* ---- the referee ------------------------------------------------------------------------------------------------------ */
+void referee_update(Fighter *a, Fighter *b) {
+	Fighter *pinner = a->state == S_PIN ? a : b->state == S_PIN ? b : 0;
+	Fighter *out = a->outside ? a : b->outside ? b : 0;
+	int tx, tz, mode;
+	if (pinner) {
+		/* across the pinned man from the pinner */
+		Fighter *p = pinner->opp;
+		int dx = p->x - pinner->x, dz = p->z - pinner->z, d = isqrt32(dx * dx + dz * dz);
+		if (!d) d = 1;
+		tx = p->x + dx * 210 / d; tz = p->z + dz * 210 / d;
+		mode = 1;
+	} else if (out && !match.over) {
+		/* at the ropes nearest the one outside */
+		tx = out->x; tz = out->z;
+		mode = 2;
+	} else {
+		/* off to the far side of the action */
+		tx = (a->x + b->x) / 2 + 380; tz = (a->z + b->z) / 2 + 480;
+		mode = 0;
+	}
+	const int lim = EDGE - 60;
+	if (tx > lim) tx = lim;
+	if (tx < -lim) tx = -lim;
+	if (tz > lim) tz = lim;
+	if (tz < -lim) tz = -lim;
+	int dx = tx - ref.x, dz = tz - ref.z, d = isqrt32(dx * dx + dz * dz);
+	int speed = mode == 1 ? 46 : 22;
+	int moving = d > 40;
+	if (mode != 1 || !ref.ready) {
+		if (moving) {
+			int step = d < speed ? d : speed;
+			ref.x += dx * step / d; ref.z += dz * step / d;
+			ref.yaw = iatan2(dx, dz);
+		}
+	}
+	if (mode == 1) {
+		if (!ref.ready && !moving) {
+			ref.ready = 1;
+			ref.yaw = iatan2(pinner->opp->x - ref.x, pinner->opp->z - ref.z);
+		}
+		if (ref.ready && match.count_timer == 1) anim_start(&ref.anim, &anims[A_REFSLAP]);
+	} else {
+		ref.ready = 0;
+		if (mode == 2) {
+			if (!moving) {
+				ref.yaw = iatan2(out->x - ref.x, out->z - ref.z);
+				if (ref.mode != 2 || ref.anim.k != anims[A_REFOUT].k) anim_start(&ref.anim, &anims[A_REFOUT]);
+			} else if (ref.anim.k != anims[A_WALK].k) anim_start(&ref.anim, &anims[A_WALK]);
+		} else {
+			int want = moving ? A_WALK : A_IDLE;
+			if (ref.anim.k != anims[want].k) anim_start(&ref.anim, &anims[want]);
+			if (!moving) ref.yaw = iatan2((a->x + b->x) / 2 - ref.x, (a->z + b->z) / 2 - ref.z);
+		}
+	}
+	ref.mode = mode;
+	anim_step(&ref.anim);
+	ref.root.pos.vx = ref.x;
+	ref.root.pos.vz = ref.z;
+	ref.root.pos.vy = -ref.model->stand_h + ref.anim.drop;
+	ref.root.yaw = ref.yaw;
+	ref.root.pitch = ref.root.roll = 0;
 }

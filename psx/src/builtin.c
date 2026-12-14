@@ -12,18 +12,22 @@ typedef struct {
 	int bulk;          /* width x bulk / 16 */
 	int mask;          /* a full mask in the accent colour */
 	int singlet;       /* the trunks colour up the chest too */
+	int weight;        /* pounds */
+	int stripes;       /* a striped shirt (the referee) */
 } Design;
 
 static const Design designs[] = {
-	{ "IRONCLAD",    {200,150,110}, {150, 20, 20}, { 40, 40, 40}, { 50, 30, 20}, {230,200, 40}, 18, 0, 0 },
-	{ "VOLT KANE",   {220,170,130}, { 20, 60,170}, {230,230,230}, {230,200, 80}, {250,240, 60}, 16, 0, 0 },
-	{ "EL RELAMPAGO",{180,120, 80}, { 40,140, 60}, { 40,140, 60}, { 20, 20, 20}, {240,240,240}, 14, 1, 0 },
-	{ "BIG GRIZZ",   {150, 95, 60}, { 30, 30, 30}, { 90, 50, 20}, { 30, 20, 10}, {200, 60, 20}, 21, 0, 1 },
-	{ "NOVA STAR",   {235,185,150}, {180, 40,160}, {180, 40,160}, {200, 40, 40}, {250,250,250}, 14, 0, 1 },
-	{ "THE FOREMAN", {190,140,100}, {220,120, 20}, { 60, 60, 60}, {120,120,120}, { 40, 40, 40}, 19, 0, 0 },
+	{ "IRONCLAD",    {200,150,110}, {150, 20, 20}, { 40, 40, 40}, { 50, 30, 20}, {230,200, 40}, 18, 0, 0, 265, 0 },
+	{ "VOLT KANE",   {220,170,130}, { 20, 60,170}, {230,230,230}, {230,200, 80}, {250,240, 60}, 16, 0, 0, 235, 0 },
+	{ "EL RELAMPAGO",{180,120, 80}, { 40,140, 60}, { 40,140, 60}, { 20, 20, 20}, {240,240,240}, 14, 1, 0, 205, 0 },
+	{ "BIG GRIZZ",   {150, 95, 60}, { 30, 30, 30}, { 90, 50, 20}, { 30, 20, 10}, {200, 60, 20}, 21, 0, 1, 390, 0 },
+	{ "NOVA STAR",   {235,185,150}, {180, 40,160}, {180, 40,160}, {200, 40, 40}, {250,250,250}, 14, 0, 1, 215, 0 },
+	{ "THE FOREMAN", {190,140,100}, {220,120, 20}, { 60, 60, 60}, {120,120,120}, { 40, 40, 40}, 19, 0, 0, 300, 0 },
 };
 
 #define NDESIGNS (sizeof designs / sizeof designs[0])
+/* the referee: not on the roster */
+static const Design referee = { "REFEREE", {205,160,120}, {25,25,25}, {20,20,20}, {60,40,25}, {20,20,20}, 13, 0, 0, 180, 1 };
 int builtin_count(void) { return NDESIGNS; }
 const char *builtin_name(int i) { return designs[i].name; }
 
@@ -34,10 +38,10 @@ static const SVECTOR PIV[NBONES] = {
 	{-44, -10, 0}, {-46, 146, 0}, {44, -10, 0}, {46, 146, 0},
 };
 
-#define MAXV 600
-#define MAXT 400
-static SVECTOR vbuf[2][MAXV];
-static Tri tbuf[2][MAXT];
+#define MAXV 900
+#define MAXT 450
+static SVECTOR vbuf[3][MAXV];
+static Tri tbuf[3][MAXT];
 
 typedef struct { int nv, nt; SVECTOR *v; Tri *t; } Alloc;
 
@@ -52,7 +56,7 @@ static void box(Model *m, Alloc *A, int bone, RGB c, int x0, int y0, int z0, int
 		{{0,1,1},{1,1,1},{1,1,0},{0,1,0}},   /* bottom (+y) */
 	};
 	static const uint8_t SH[6] = { 140, 80, 110, 100, 150, 70 };
-	if (m->nparts >= MAX_PARTS) return;
+	if (m->nparts >= MAX_PARTS || A->nv + 24 > MAXV || A->nt + 12 > MAXT) return;
 	Part *p = &m->part[m->nparts++];
 	p->bone = bone; p->tex = 0xFF;
 	p->r = c.r; p->g = c.g; p->b = c.b;
@@ -77,19 +81,23 @@ static void box(Model *m, Alloc *A, int bone, RGB c, int x0, int y0, int z0, int
 }
 
 void builtin_model(Model *m, int which, int slot) {
-	const Design *d = &designs[which % NDESIGNS];
+	const Design *d = which < 0 ? &referee : &designs[which % NDESIGNS];
 	Alloc A = { 0, 0, vbuf[slot], tbuf[slot] };
 	int k = d->bulk;
 	#define W(x) ((x) * k / 16)
 	memset(m, 0, sizeof *m);
 	m->stand_h = 352;
+	m->weight = d->weight;
 	memcpy(m->pivot, PIV, sizeof PIV);
-	RGB chest = d->singlet ? d->trunks : d->skin;
+	RGB chest = d->singlet ? d->trunks : d->stripes ? (RGB){235, 235, 235} : d->skin;
 	/* pelvis: the trunks */
 	box(m, &A, B_PELVIS, d->trunks, -W(56), -96, -W(34), W(56), 30, W(34));
 	/* chest, shoulders */
 	box(m, &A, B_CHEST, chest, -W(60), -236, -W(36), W(60), -96, W(38));
 	box(m, &A, B_CHEST, d->skin, -W(76), -244, -W(30), W(76), -206, W(30));
+	if (d->stripes)
+		for (int k = 0; k < 4; k++)
+			box(m, &A, B_CHEST, (RGB){20, 20, 20}, -W(62) + k * W(34), -234, -W(38), -W(62) + k * W(34) + W(12), -98, W(40));
 	if (d->singlet) box(m, &A, B_CHEST, d->accent, -W(20), -200, W(38), W(20), -140, W(40));
 	/* head and neck */
 	box(m, &A, B_HEAD, d->skin, -20, -262, -20, 20, -236, 20);

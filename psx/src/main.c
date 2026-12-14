@@ -20,6 +20,7 @@
 #include "roster.h"
 #include "sound.h"
 #include "mathx.h"
+#include "builtin.h"
 
 #define SCREEN_W 320
 #define SCREEN_H 240
@@ -41,11 +42,10 @@ static uint8_t pad_buff[2][34];
 static uint16_t pad_keys[2], pad_prev[2];
 static int pad_present[2];
 
-static Model models[2];
+static Model models[2], ref_model;
 static Fighter fighters[2];
 static int frame;
 
-void fighters_separate(Fighter *a, Fighter *b);
 
 /* ---- video ---------------------------------------------------------------------------------------------------------- */
 static void video_init(void) {
@@ -154,8 +154,10 @@ static void draw_world(int crowd_flash) {
 	pri = stage_draw(buf[cur].ot, OT_LEN, pri, crowd_flash);
 	for (int i = 0; i < 2; i++) {
 		Fighter *f = &fighters[i];
-		pri = shadow_draw(buf[cur].ot, OT_LEN, pri, f->root.pos.vx, f->root.pos.vz, 110);
+		pri = shadow_draw(buf[cur].ot, OT_LEN, pri, f->root.pos.vx, f->root.pos.vz, 110, f->gy);
 	}
+	pri = shadow_draw(buf[cur].ot, OT_LEN, pri, ref.x, ref.z, 90, 0);
+	pri = model_draw(&ref_model, &ref.root, &ref.anim.cur, buf[cur].ot, OT_LEN, pri, 0);
 	for (int i = 0; i < 2; i++) {
 		Fighter *f = &fighters[i];
 		fighter_pose_root(f);
@@ -196,6 +198,10 @@ static void draw_hud(void) {
 		Fighter *p = fighters[0].state == S_PINNED ? &fighters[0] : fighters[1].state == S_PINNED ? &fighters[1] : 0;
 		if (p && !p->cpu) text_c(200, "MASH TO KICK OUT!");
 	}
+	if (match.out_count > 0 && !match.over) {
+		sprintf(s, "COUNT-OUT: %d", match.out_count);
+		text_c(84, s);
+	}
 	for (int i = 0; i < 2; i++)
 		if (fighters[i].state == S_DOWN && !fighters[i].cpu && fighters[i].timer > 40) text_c(200, "MASH TO GET UP!");
 }
@@ -216,8 +222,13 @@ static void start_match(void) {
 	ensure_loaded(0, pick[0]);
 	ensure_loaded(1, pick[1]);
 	memset(&match, 0, sizeof match);
-	fighter_init(&fighters[0], 0, &models[0], roster_name(pick[0]), -500, demo);
-	fighter_init(&fighters[1], 1, &models[1], roster_name(pick[1]), 500, demo || !p2_human);
+	fighter_init(&fighters[0], 0, &models[0], roster_name(pick[0]), -500, demo, models[0].weight);
+	fighter_init(&fighters[1], 1, &models[1], roster_name(pick[1]), 500, demo || !p2_human, models[1].weight);
+	memset(&ref, 0, sizeof ref);
+	ref.model = &ref_model;
+	ref.x = 0; ref.z = 700;
+	ref.anim.cur = poses[P_STAND];
+	anim_start(&ref.anim, &anims[A_IDLE]);
 	fighters[0].opp = &fighters[1];
 	fighters[1].opp = &fighters[0];
 	match.banner = "RING THE BELL!";
@@ -238,6 +249,8 @@ static void title_frame(void) {
 	for (int i = 0; i < 2; i++) { cpu_think(&fighters[i]); }
 	for (int i = 0; i < 2; i++) fighter_update(&fighters[i]);
 	fighters_separate(&fighters[0], &fighters[1]);
+	match_rules(&fighters[0], &fighters[1]);
+	referee_update(&fighters[0], &fighters[1]);
 	camera_update(0);
 	draw_world(0);
 	rect(0, 64, SCREEN_W, 64, 0, 0, 0, 2);
@@ -310,7 +323,10 @@ static void match_frame(void) {
 	if (!match.over) {
 		for (int i = 0; i < 2; i++) fighter_update(&fighters[i]);
 		fighters_separate(&fighters[0], &fighters[1]);
+		match_rules(&fighters[0], &fighters[1]);
+		referee_update(&fighters[0], &fighters[1]);
 	} else {
+		referee_update(&fighters[0], &fighters[1]);
 		for (int i = 0; i < 2; i++) anim_step(&fighters[i].anim);
 		if (scene_t > 0 && match.count_timer++ == 0) sfx(SFX_BELL);
 		if (match.count_timer > 90) { scene = SC_RESULT; scene_t = -1; }
@@ -319,7 +335,7 @@ static void match_frame(void) {
 	camera_update(0);
 	draw_world(match.over && (frame & 8));
 	draw_hud();
-	if (match.over) text_c(128, "WINNER BY PINFALL");
+	if (match.over) text_c(128, match.method ? match.method : "");
 }
 
 static void result_frame(void) {
@@ -328,9 +344,14 @@ static void result_frame(void) {
 	for (int i = 0; i < 2; i++) anim_step(&fighters[i].anim);
 	draw_world(frame & 8);
 	rect(0, 80, SCREEN_W, 72, 0, 0, 0, 2);
-	sprintf(s, "%s", match.winner ? match.winner->name : "");
-	text_c(96, s);
-	text_c(112, "WINS BY PINFALL!");
+	if (match.winner) {
+		text_c(96, match.winner->name);
+		sprintf(s, "WINS BY %s!", match.method ? match.method : "PINFALL");
+		text_c(112, s);
+	} else {
+		text_c(96, "NO CONTEST");
+		text_c(112, match.method ? match.method : "");
+	}
 	if ((frame >> 4) & 1) text_c(136, "PRESS START");
 	if (any_pressed(K_START)) { scene = SC_SELECT; scene_t = -1; picking = 0; sfx(SFX_MENU); }
 }
@@ -342,6 +363,7 @@ int main(void) {
 	ChangeClearPAD(0);
 	sound_init();
 	roster_init();
+	builtin_model(&ref_model, -1, 2);
 	scene = SC_TITLE; scene_t = 0;
 	for (;;) {
 		pads_read();

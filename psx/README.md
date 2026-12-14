@@ -17,6 +17,11 @@ ROM they supply, like everything else in this project.
   headbutt, the Irish whip, ground attacks (stomp, elbow drop), pins with a 1-2-3 count and button-mash kick-outs.
 - Damage and HEAT meters: a full HEAT meter unlocks the finisher (Circuit Breaker).
 - A CPU wrestler; a title screen with CPU-vs-CPU demo matches; wrestler select with a turning preview; result screen.
+- Ring-outs: push against the ropes to roll out to the floor, against the apron to roll back in. Fighting continues on
+  the floor (no pins there); the referee counts to 10 from the ropes, and a count-out (or a double count-out) ends it.
+- A referee (an original striped-shirt figure) who follows the action and has to get down beside a pin before he counts.
+- Weight: each wrestler's weight (from the ROM for converted wrestlers) changes how hard they hit and how fast they
+  move, and a much heavier man can't be lifted for a slam, suplex or finisher.
 - Synthesised sound effects on the SPU (impacts, rope, count, bell, crowd).
 - Up to 64 wrestlers from the player's ROM, loaded from the disc into one of two VRAM slots at the select screen.
 
@@ -86,6 +91,6 @@ cc -O2 -o retro_run psx/test/retro_run.c -ldl -I<pcsx_rearmed>/deps/libretro-com
 
 ## Next steps
 
-Ring-outs and the floor; the referee; more moves per wrestler, taken from each wrestler's moveset in the ROM; tag and
+More moves per wrestler, taken from each wrestler's moveset in the ROM; tag and
 triple-threat matches; entrances and music (CD-DA / XA); per-vertex lighting with the GTE (instead of baked shading);
 memory-card saves; tuning on real hardware.

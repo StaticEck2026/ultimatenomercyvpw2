@@ -4,6 +4,7 @@
 
 int builtin_count(void);
 const char *builtin_name(int i);
+/* which -1: the referee (slot 2) */
 void builtin_model(Model *m, int which, int slot);
 
 #endif
