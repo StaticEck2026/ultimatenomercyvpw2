@@ -23,7 +23,16 @@ ROM they supply, like everything else in this project.
   tie-up (or plenty of HEAT) gives the strong version. Each move is played by one of the engine's motions (slam,
   suplex, DDT, driver, lift, hold, takedown, strike), chosen from its name; holds wear the victim down until he mashes
   free. The original wrestlers each have their own finisher; ROM wrestlers carry their own moveset from the ROM.
-- Damage and HEAT meters: a full HEAT meter unlocks the finisher.
+- Damage and HEAT meters: a full HEAT meter unlocks the finisher (and fades if he sits on it for 20 seconds).
+- Counters: R1 raises a guard. Timed early, it counters a strike, reverses a grab or a running grapple into your own
+  move, and catches a man diving off the top; late, it just blocks. R1 at the start of a throw can reverse it (the
+  finisher is hard to stop, and it gets harder the more worn down you are). Counters swing HEAT your way.
+- On the mat: pin him, haul him up (he comes up dizzy), or put him in a ground hold or a ground strike: four of each
+  wrestler's own, at the head or the legs, face up or face down.
+- Submissions: holds standing or on the mat wear him down; he mashes to escape, crawls for the ropes for a rope break,
+  or, worn out, gives up (SUBMISSION).
+- The turnbuckle: in a corner, CROSS climbs; from the top, any attack button dives: a splash onto a lying man, a
+  crossbody into a standing one, a crash onto the mat if he moved. A strike knocks a man off the top.
 - A CPU wrestler; a title screen with CPU-vs-CPU demo matches; wrestler select with a turning preview; result screen.
 - Ring-outs: push against the ropes to roll out to the floor, against the apron to roll back in. Fighting continues on
   the floor (no pins there); the referee counts to 10 from the ropes, and a count-out (or a double count-out) ends it.
@@ -40,9 +49,13 @@ ROM they supply, like everything else in this project.
 | D-pad | move | picks the direction of the grapple (none / up / left-right / down) | |
 | SQUARE | punch | A grapple (by direction) | stomp |
 | TRIANGLE | kick | finisher (HEAT full) | elbow drop |
-| CIRCLE | grapple (from behind: back grapple at once) | B grapple (by direction) | pin |
-| CROSS (hold) | run (SQUARE while running: clothesline; CIRCLE: running grapple) | Irish whip | |
-| L1 / R1 | taunt (fills HEAT) | finisher (HEAT full) | |
+| CIRCLE | grapple (from behind: back grapple at once) | B grapple (by direction) | pin; + UP: haul up; + DOWN: legs move; + side: head move |
+| CROSS (hold) | run (SQUARE while running: clothesline; CIRCLE: running grapple); tap in a corner: climb | Irish whip | |
+| L1 | taunt (fills HEAT) | finisher (HEAT full) | |
+| R1 | guard / counter | | |
+
+On the turnbuckle: SQUARE, TRIANGLE or CIRCLE dives, CROSS climbs down. In a hold: mash to escape, hold a direction to
+crawl for the ropes. R1 at the start of his throw: reverse it.
 
 Down or pinned: mash any button to get up or kick out. Press START on pad 2 at the select screen to join as 2P.
 
@@ -102,6 +115,6 @@ cc -O2 -o retro_run psx/test/retro_run.c -ldl -I<pcsx_rearmed>/deps/libretro-com
 ## Next steps
 
 Animations taken from the ROM's own move data (the engine now plays each named move with one of its eight motions);
-turnbuckle, apron and springboard moves; tag and
+apron and springboard moves, corner whips; tag and
 triple-threat matches; entrances and music (CD-DA / XA); per-vertex lighting with the GTE (instead of baked shading);
 memory-card saves; tuning on real hardware.

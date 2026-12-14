@@ -56,8 +56,13 @@ LIGHT = (-0.45, -0.75, 0.5)
 # ---- the moveset ---------------------------------------------------------------------------------------------------------
 # The engine's move table (psx/src/model.h MV_*): which slot of the game's 292-slot moveset each entry is read from.
 # Front grapples: weak A x 4 directions (none, up, side, down), weak B x 4, strong A x 4, strong B x 4; then the front
-# finisher, two back grapples, the running grapple, and the names of the punch, kick, stomp, elbow drop, running strike.
-MOVE_SLOTS = [1, 2, 3, 4, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 73, 79, 104, 173, 174, 212, 211, 196]
+# finisher, two back grapples, the running grapple, and the names of the punch, kick, stomp, elbow drop, running strike;
+# then four ground moves on a lying man (at his head / his legs, he face up / face down): holds or strikes.
+MOVE_SLOTS = [1, 2, 3, 4, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 73, 79, 104, 173, 174, 212, 211, 196,
+              236, 238, 242, 246]
+GROUND = 25          # (the index of the first ground move)
+HOLD_WORDS = ("hold", "lock", "clutch", "crab", "armbar", "arm bar", "choke", "stretch", "sleeper", "scissor", "bar",
+              "crossface", "submission", "figure", "sharpshoot", "cradle", "surfboard", "bow", "twist", "claw", "abdominal")
 NMOVES = len(MOVE_SLOTS)
 # the engine's animation kinds (psx/src/anim.h ARC_*)
 ARC_STRIKE, ARC_SLAM, ARC_SUPLEX, ARC_DDT, ARC_DRIVER, ARC_LIFT, ARC_HOLD, ARC_TAKEDOWN, ARC_NAME = range(9)
@@ -115,8 +120,10 @@ def moveset_blob(slots, names):
         if "no name" in name.lower() or name.upper() in ("NONE", "GENERIC"): name = ""
         kind = 2 if i == 16 else (1 if 8 <= i < 16 or i in (17, 18, 19) else 0)
         arc = arc_of(name, kind) if name else 0xFF
-        if i >= 20: arc = ARC_NAME
+        if 20 <= i < GROUND: arc = ARC_NAME
+        if i >= GROUND and name: arc = ARC_HOLD if any(w in name.lower() for w in HOLD_WORDS) else ARC_STRIKE
         power = (30 if i < 8 else 55 if i < 16 else 110 if i == 16 else 50) if i < 20 else 0
+        if i >= GROUND: power = 44 if arc == ARC_HOLD else 36
         if arc == ARC_DRIVER and i != 16: power += 10
         out += clean(name).encode("latin1", "replace").ljust(20, b"\0")[:20] + struct.pack("<BBH", arc, power, 0)
     return out          # (engine axes, y down: from above, in front, to one side)

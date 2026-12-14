@@ -14,6 +14,7 @@ static const MoveDef base_moves[NMOVES] = {
 	M("DDT", ARC_DDT, 56), M("BELLY TO BELLY", ARC_SUPLEX, 58), M("SLEEPER HOLD", ARC_HOLD, 50), M("CHOKE LIFT", ARC_LIFT, 62),
 	M("CIRCUIT BREAKER", ARC_DRIVER, 110), M("BACK DROP", ARC_SUPLEX, 50), M("ATOMIC DROP", ARC_SLAM, 48), M("SPEAR", ARC_TAKEDOWN, 52),
 	M("JAB", ARC_NAME, 0), M("FRONT KICK", ARC_NAME, 0), M("STOMP", ARC_NAME, 0), M("ELBOW DROP", ARC_NAME, 0), M("CLOTHESLINE", ARC_NAME, 0),
+	M("ARMBAR", ARC_HOLD, 40), M("CAMEL CLUTCH", ARC_HOLD, 46), M("LEG LOCK", ARC_HOLD, 42), M("KNEE DROP", ARC_STRIKE, 36),
 };
 static const struct { const char *finisher; uint8_t arc; uint8_t swap_slot; MoveDef swap; } own[] = {
 	{ "IRON CURTAIN",   ARC_DRIVER, MV_STRONG_B_UP,   M("POWERBOMB", ARC_DRIVER, 66) },

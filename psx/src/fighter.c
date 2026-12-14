@@ -40,6 +40,7 @@ static int facing_ok(Fighter *f, Fighter *o, int tol) {
 static int upright(Fighter *f) {
 	switch (f->state) {
 	case S_IDLE: case S_WALK: case S_RUN: case S_STRIKE: case S_REACH: case S_HIT: case S_TAUNT: case S_WHIPPED: case S_DIZZY:
+	case S_GUARD:
 		return 1;
 	}
 	return 0;
@@ -65,6 +66,34 @@ static void go(Fighter *f, int state, int a) {
 }
 
 static void banner(const char *s) { match.banner = s; match.banner_timer = 60; }
+static void sub_banner(const char *s) { match.sub = s; match.sub_timer = 60; }
+
+/* near enough the ropes to reach them (inside the ring) */
+static int at_ropes(Fighter *f) {
+	if (f->outside) return 0;
+	int ax = f->x < 0 ? -f->x : f->x, az = f->z < 0 ? -f->z : f->z;
+	return ax >= EDGE - 150 || az >= EDGE - 150;
+}
+
+/* in a corner of the ring, by the turnbuckle */
+static int in_corner(Fighter *f) {
+	if (f->outside) return 0;
+	int ax = f->x < 0 ? -f->x : f->x, az = f->z < 0 ? -f->z : f->z;
+	return ax >= EDGE - 220 && az >= EDGE - 220;
+}
+
+/* is he guarding against o, early enough to counter? */
+static int guarding(Fighter *f, Fighter *o, int live) {
+	if (f->state != S_GUARD || f->timer > live) return 0;
+	int d = angle_diff(iatan2(o->x - f->x, o->z - f->z), f->yaw);
+	return d > -800 && d < 800;
+}
+
+static void end_match(Fighter *w, const char *how) {
+	match.over = 1;
+	match.winner = w;
+	match.method = how;
+}
 
 static void add_heat(Fighter *f, int n) {
 	f->heat += n;
@@ -90,7 +119,7 @@ void fighter_init(Fighter *f, int id, Model *m, const char *name, int x, int cpu
 }
 
 /* ---- strikes -------------------------------------------------------------------------------------------------------- */
-enum { SK_PUNCH, SK_KICK, SK_CLOTHES, SK_STOMP, SK_ELBOW, SK_HEADBUTT };
+enum { SK_PUNCH, SK_KICK, SK_CLOTHES, SK_STOMP, SK_ELBOW, SK_HEADBUTT, SK_GMOVE };
 static const struct { int16_t range, dmg, heat, key, knock; } strike_tab[] = {
 	[SK_PUNCH]    = { 250, 22, 6, 1, 0 },
 	[SK_KICK]     = { 300, 34, 8, 1, 0 },
@@ -98,21 +127,37 @@ static const struct { int16_t range, dmg, heat, key, knock; } strike_tab[] = {
 	[SK_STOMP]    = { 330, 24, 5, 1, 0 },
 	[SK_ELBOW]    = { 460, 60, 14, 2, 0 },
 	[SK_HEADBUTT] = { 300, 40, 9, 1, 0 },
+	[SK_GMOVE]    = { 380, 36, 8, 1, 0 },     /* a named ground strike (knee drop...) */
 };
 
 static void start_strike(Fighter *f, int kind) {
-	static const uint8_t an[] = { A_PUNCH, A_KICK, A_CLOTHES, A_STOMP, A_ELBOWDROP, A_HEADBUTT };
+	static const uint8_t an[] = { A_PUNCH, A_KICK, A_CLOTHES, A_STOMP, A_ELBOWDROP, A_HEADBUTT, A_STOMP };
 	f->strike_kind = kind;
 	f->hit_done = 0;
-	if (kind != SK_HEADBUTT) f->move_power = 0;
-	go(f, (kind == SK_STOMP || kind == SK_ELBOW) ? S_GROUND_ATK : S_STRIKE, an[kind]);
+	if (kind != SK_HEADBUTT && kind != SK_GMOVE) f->move_power = 0;
+	go(f, (kind == SK_STOMP || kind == SK_ELBOW || kind == SK_GMOVE) ? S_GROUND_ATK : S_STRIKE, an[kind]);
 	sfx(SFX_WHOOSH);
 }
 
 static void land_strike(Fighter *f) {
 	Fighter *o = f->opp;
 	int k = f->strike_kind;
-	int ground = k == SK_STOMP || k == SK_ELBOW;
+	int ground = k == SK_STOMP || k == SK_ELBOW || k == SK_GMOVE;
+	/* a man up on the turnbuckle: any strike that reaches knocks him off */
+	if (!ground && (o->state == S_PERCH || o->state == S_CLIMB) && !f->outside && dist_to(f, o) < strike_tab[k].range + 200) {
+		f->hit_done = 1;
+		hurt(o, power(f, 30) + 30);
+		o->gy = 0;
+		o->x = o->x > 0 ? EDGE - 60 : -(EDGE - 60);
+		o->z = o->z > 0 ? EDGE - 60 : -(EDGE - 60);
+		o->yaw = angle_to(o, f);
+		go(o, S_KNOCKDOWN, A_KNOCKDOWN);
+		banner("OFF THE TOP!");
+		add_heat(f, 12);
+		match.shake = 6;
+		sfx(SFX_SLAM);
+		return;
+	}
 	if (ground) {
 		if (!lying(o) || !same_level(f, o)) return;
 		/* anywhere along his body */
@@ -122,7 +167,24 @@ static void land_strike(Fighter *f) {
 		if (dist_to(f, o) > strike_tab[k].range || !facing_ok(f, o, 600)) return;
 	}
 	f->hit_done = 1;
-	hurt(o, power(f, k == SK_HEADBUTT && f->move_power ? f->move_power : strike_tab[k].dmg));
+	if (!ground && guarding(o, f, 18)) {
+		/* blocked; caught early, it's countered */
+		if (o->timer <= 9) {
+			hurt(f, power(o, 18));
+			o->yaw = angle_to(o, f);
+			f->yaw = angle_to(f, o);
+			go(f, S_HIT, A_HIT);
+			add_heat(o, 10); add_heat(f, -6);
+			banner("COUNTER!");
+			sfx(SFX_PUNCH);
+		} else {
+			add_heat(o, 3);
+			sub_banner("BLOCKED");
+			sfx(SFX_GRAB);
+		}
+		return;
+	}
+	hurt(o, power(f, (k == SK_HEADBUTT || k == SK_GMOVE) && f->move_power ? f->move_power : strike_tab[k].dmg));
 	if (k == SK_CLOTHES || k == SK_ELBOW) {
 		const MoveDef *md = move_of(f, k == SK_CLOTHES ? MV_RUN_STRIKE : MV_ELBOWDROP);
 		if (md->name[0]) banner(md->name);
@@ -240,6 +302,8 @@ static void start_throw(Fighter *a, int t) {
 	banner(a->move_name && a->move_name[0] ? a->move_name : throws[t].name);
 	if (a->move_idx == MV_FINISHER) { match.banner_timer = 90; sfx(SFX_BELL); }
 	d->mash = 0;
+	d->ctr_tried = 0;
+	a->hold_t = 0;
 }
 
 static void throw_root(Fighter *a, int key, int t, int n, int *dx, int *dy, int *dz, int *dyaw) {
@@ -255,12 +319,42 @@ static void throw_root(Fighter *a, int key, int t, int n, int *dx, int *dy, int 
 static void throw_step(Fighter *a) {
 	Fighter *d = a->opp;
 	const Throw *th = a->throw_;
+	/* the reversal: R1 early in the throw, before he's off his feet. One try; the finisher is hard to stop. */
+	if (a->throw_key >= 0 && a->throw_key <= 1 && !d->ctr_tried && !a->outside) {
+		int tries = d->cpu ? (a->throw_key == 1 && a->throw_t == 1) : (d->pressed & K_COUNTER) != 0;
+		if (tries) {
+			d->ctr_tried = 1;
+			int chance = 50 + d->heat / 3 - d->damage / 16 - a->heat / 6 - (a->move_idx == MV_FINISHER ? 30 : 0);
+			if (d->cpu) chance = chance * 2 / 5;
+			if (rnd(100) < chance) {
+				go_together(d, a, 0);
+				add_heat(d, 12); add_heat(a, -8);
+				go(a, S_TIED, -1);
+				d->move_idx = -1;
+				do_move(d, (rnd(2) ? MV_WEAK_A : MV_WEAK_B) + dir_of(d));
+				sub_banner("REVERSAL!");
+				return;
+			}
+		}
+	}
 	if (th->def_ends_up && a->throw_key == th->hold_key) {
-		/* held: he wears down, and can mash his way out */
+		/* held: he wears down, and can mash his way out; at the ropes the referee breaks it; worn out, he gives up */
+		a->hold_t++;
 		if ((a->throw_t % 10) == 9) { hurt(d, power(a, a->move_power) / 9); add_heat(a, 1); }
 		if (d->pressed & (K_STRIKE | K_GRAB | K_RUN | K_KICK)) d->mash++;
 		int out = d->cpu ? rnd(1000) < 14 - d->damage / 100 : d->mash >= 8 + d->damage / 90;
-		if (out) { banner("ESCAPED"); a->throw_t = th->k[a->throw_key].att.frames; }
+		if (!out && at_ropes(d) && a->hold_t > 20) { out = 1; sub_banner("ROPE BREAK"); }
+		else if (out) sub_banner("ESCAPED");
+		if (out) a->throw_t = th->k[a->throw_key].att.frames;
+		else if ((a->throw_t % 10) == 9 && !a->outside && d->damage >= 820 && rnd(100) < (d->damage - 780) / 5 + a->heat / 10) {
+			banner("HE GIVES UP!");
+			sfx(SFX_BELL);
+			end_match(a, "SUBMISSION");
+			go(a, S_WIN, A_TAUNT);
+			go(d, S_LOSE, A_DOWN);
+			d->root.pitch = 1024; d->ai_plan = 1;
+			return;
+		}
 	}
 	if (a->throw_key < 0 || a->throw_t >= th->k[a->throw_key].att.frames) {
 		if (a->throw_key >= 0 && a->throw_key == th->hit_key) {
@@ -458,13 +552,180 @@ static void roll_step(Fighter *f) {
 	}
 }
 
+/* ---- on the mat: ground moves, holds, hauling him up ------------------------------------------------------------------- */
+static void start_ground_hold(Fighter *f, const MoveDef *m) {
+	Fighter *o = f->opp;
+	int s = isin(o->yaw), c = icos(o->yaw);
+	f->x = o->x + (c * 170 >> 12);
+	f->z = o->z - (s * 170 >> 12);
+	f->yaw = angle_to(f, o);
+	f->move_power = m->power ? m->power : 40;
+	f->move_name = m->name;
+	f->hold_t = 0;
+	go(f, S_SUBMIT, A_GHOLD);
+	o->state = S_SUBMITTED;
+	o->mash = 0;
+	banner(m->name[0] ? m->name : "HOLD");
+	sfx(SFX_GRAB);
+}
+
+static void end_ground_hold(Fighter *f, const char *why) {
+	Fighter *o = f->opp;
+	if (why) sub_banner(why);
+	go(f, S_GETUP, -1);
+	anim_start(&f->anim, &anims[A_IDLE]);
+	f->timer = 10;
+	go(o, S_DOWN, -1);
+	o->timer = 20;
+}
+
+/* CIRCLE on a lying man: alone, the pin; with UP, haul him up; DOWN / a side, his ground move (legs / head) */
+static int ground_grab(Fighter *f) {
+	Fighter *o = f->opp;
+	if (f->keys & K_UP) {
+		f->yaw = angle_to(f, o);
+		go(f, S_HIT, A_PICKUP);           /* (S_HIT: busy until the animation ends) */
+		go(o, S_GETUP, A_GETUP);
+		o->picked = 1;
+		o->yaw = (f->yaw + 2048) & 4095;
+		return 1;
+	}
+	if (!(f->keys & (K_DOWN | K_LEFT | K_RIGHT))) return 0;
+	int legs = (f->keys & K_DOWN) != 0, face_down = o->ai_plan < 0;
+	const MoveDef *m = move_of(f, MV_GROUND_HEAD_UP + legs * 2 + face_down);
+	if (m->arc == ARC_HOLD) { start_ground_hold(f, m); return 1; }
+	f->yaw = angle_to(f, o);
+	f->move_power = m->power ? m->power : 36;
+	start_strike(f, SK_GMOVE);
+	if (m->name[0]) banner(m->name);
+	return 1;
+}
+
+static void ground_hold_step(Fighter *f) {
+	Fighter *o = f->opp;
+	f->hold_t++;
+	/* he crawls for the ropes (the hold comes with him) */
+	if (!o->outside) {
+		int dx = 0, dz = 0;
+		if (o->keys & K_LEFT) dx = -3;
+		if (o->keys & K_RIGHT) dx = 3;
+		if (o->keys & K_UP) dz = 3;
+		if (o->keys & K_DOWN) dz = -3;
+		if (dx || dz) {
+			int ax = o->x + dx, az = o->z + dz;
+			if (ax > -EDGE && ax < EDGE && az > -EDGE && az < EDGE) { o->x = ax; o->z = az; f->x += dx; f->z += dz; }
+		}
+	}
+	if ((f->hold_t % 10) == 9) { hurt(o, power(f, f->move_power) / 10); add_heat(f, 1); o->flash = 0; }
+	if (o->pressed & (K_STRIKE | K_GRAB | K_RUN | K_KICK)) o->mash++;
+	int out = o->cpu ? rnd(1000) < 16 - o->damage / 80 : o->mash >= 10 + o->damage / 80;
+	if (out) { end_ground_hold(f, "ESCAPED"); return; }
+	if (at_ropes(o) && f->hold_t > 15) { end_ground_hold(f, "ROPE BREAK"); return; }
+	if ((f->hold_t % 10) == 9 && !f->outside && o->damage >= 820 && rnd(100) < (o->damage - 780) / 5 + f->heat / 10) {
+		banner("HE GIVES UP!");
+		sfx(SFX_BELL);
+		end_match(f, "SUBMISSION");
+		go(f, S_WIN, A_TAUNT);
+		o->state = S_LOSE;
+		return;
+	}
+	if (f->hold_t >= 150) end_ground_hold(f, 0);
+}
+
+/* ---- the turnbuckle ------------------------------------------------------------------------------------------------- */
+#define PERCH_GY  ROPE_Y(2)               /* standing on the top rope */
+#define PERCH_AT  (RING_HALF - 60)        /* by the post */
+
+static void path(Fighter *f, int x1, int z1, int gy1, int n) {
+	f->roll_x0 = f->x; f->roll_z0 = f->z; f->gy0 = f->gy;
+	f->roll_x1 = x1; f->roll_z1 = z1; f->gy1 = gy1;
+	f->tn = n;
+}
+
+static void path_step(Fighter *f, int arc) {
+	int n = f->tn, t = f->timer > n ? n : f->timer;
+	f->x = f->roll_x0 + (f->roll_x1 - f->roll_x0) * t / n;
+	f->z = f->roll_z0 + (f->roll_z1 - f->roll_z0) * t / n;
+	f->gy = f->gy0 + (f->gy1 - f->gy0) * t / n - arc * 4 * t * (n - t) / (n * n);
+}
+
+static void start_climb(Fighter *f) {
+	int sx = f->x < 0 ? -1 : 1, sz = f->z < 0 ? -1 : 1;
+	f->yaw = iatan2(sx, sz);                         /* (into the corner while climbing) */
+	int n = 36 + (f->weight > 240 ? (f->weight - 240) / 6 : 0);
+	path(f, sx * PERCH_AT, sz * PERCH_AT, PERCH_GY, n);
+	go(f, S_CLIMB, A_CLIMB);
+	f->ai_plan = 0;
+}
+
+/* off the top: onto him if he's lying, into him if he's standing; anywhere else, a crash */
+static void start_dive(Fighter *f) {
+	Fighter *o = f->opp;
+	int tx = o->x, tz = o->z;
+	f->dive_kind = lying(o) ? 0 : 1;
+	int d = dist_to(f, o);
+	if (o->outside || d > 1400 || !(lying(o) || upright(o))) {
+		int yaw = o->outside ? iatan2(-f->x, -f->z) : angle_to(f, o);
+		tx = f->x + (isin(yaw) * 900 >> 12);
+		tz = f->z + (icos(yaw) * 900 >> 12);
+		f->dive_kind = 2;
+	}
+	f->yaw = iatan2(tx - f->x, tz - f->z);
+	path(f, tx, tz, f->dive_kind == 0 ? -40 : 0, 24);
+	f->ai_plan = 0;
+	go(f, S_DIVE, A_DIVE);
+	sfx(SFX_WHOOSH);
+}
+
+static void land_dive(Fighter *f) {
+	Fighter *o = f->opp;
+	int d = dist_to(f, o);
+	f->gy = 0;
+	if (f->dive_kind == 0 && lying(o) && !o->outside && d < 280) {
+		hurt(o, power(f, 80));
+		add_heat(f, 16);
+		o->timer += 30;
+		banner("TOP ROPE SPLASH");
+	} else if (f->dive_kind == 1 && upright(o) && !o->outside && d < 320) {
+		if (guarding(o, f, 18)) {
+			/* caught out of the air */
+			hurt(f, 70);
+			banner("CAUGHT!");
+			add_heat(o, 12);
+			go(f, S_DOWN, A_DOWN);
+			f->timer = 50; f->ai_plan = 1;
+			match.shake = 8; sfx(SFX_SLAM);
+			return;
+		}
+		hurt(o, power(f, 64));
+		add_heat(f, 14);
+		o->yaw = angle_to(o, f);
+		go(o, S_KNOCKDOWN, A_KNOCKDOWN);
+		banner("FLYING CROSSBODY");
+	} else {
+		hurt(f, 45);
+		banner("MISSED!");
+		go(f, S_DOWN, A_DOWN);
+		f->timer = 60; f->ai_plan = -1;
+		match.shake = 6; sfx(SFX_SLAM);
+		return;
+	}
+	go(f, S_DOWN, A_DOWN);
+	f->timer = 18; f->ai_plan = -1;
+	match.shake = 8;
+	sfx(SFX_SLAM);
+}
+
 static void control(Fighter *f) {
 	Fighter *o = f->opp;
 	int dir = f->keys & (K_UP | K_DOWN | K_LEFT | K_RIGHT);
 	int d = dist_to(f, o);
+	if ((f->pressed & K_COUNTER) && !f->guard_cd) { f->guard_cd = 34; go(f, S_GUARD, A_GUARD); return; }
 	if (f->pressed & K_TAUNT) { go(f, S_TAUNT, A_TAUNT); return; }
+	if ((f->pressed & K_RUN) && !dir && in_corner(f)) { start_climb(f); return; }
 	if (f->pressed & K_GRAB) {
 		if (lying(o) && d < 360 && same_level(f, o)) {
+			if (ground_grab(f)) return;
 			if (f->outside) { banner("NO PINS ON THE FLOOR"); }
 			else { start_pin(f); return; }
 		}
@@ -517,6 +778,9 @@ static void run_step(Fighter *f, int forced) {
 void fighter_update(Fighter *f) {
 	Fighter *o = f->opp;
 	if (f->flash) f->flash--;
+	if (f->guard_cd) f->guard_cd--;
+	/* a full HEAT meter fades if he sits on it for 20 seconds */
+	if (f->heat >= 100) { if (++f->heat_full > 600) { f->heat = 80; f->heat_full = 0; } } else f->heat_full = 0;
 	f->timer++;
 	switch (f->state) {
 	case S_IDLE: case S_WALK:
@@ -527,6 +791,13 @@ void fighter_update(Fighter *f) {
 		if (f->pressed & (K_STRIKE | K_KICK)) { start_strike(f, SK_CLOTHES); break; }
 		if ((f->pressed & K_GRAB) && upright(o) && same_level(f, o) && dist_to(f, o) < 320 && facing_ok(f, o, 600)) {
 			f->vx = f->vz = 0;
+			if (guarding(o, f, 16)) {
+				go_together(o, f, 0);
+				add_heat(o, 12);
+				do_move(o, MV_STRONG_A + dir_of(o));
+				sub_banner("REVERSAL!");
+				break;
+			}
 			go_together(f, o, 0);
 			do_move(f, MV_RUNNING);
 			break;
@@ -544,6 +815,14 @@ void fighter_update(Fighter *f) {
 		break;
 	}
 	case S_REACH:
+		if (f->anim.key == 1 && f->timer < 30 && same_level(f, o) && dist_to(f, o) < 300 && guarding(o, f, 16)) {
+			/* he saw it coming */
+			go_together(o, f, 0);
+			add_heat(o, 10); add_heat(f, -6);
+			do_move(o, MV_WEAK_A + dir_of(o));
+			sub_banner("REVERSAL!");
+			break;
+		}
 		if (f->anim.key == 1 && f->timer < 30 && upright(o) && o->state != S_RUN && o->state != S_WHIPPED && same_level(f, o) &&
 		    dist_to(f, o) < 300 && facing_ok(f, o, 700) && facing_away(o, f)) {
 			/* from behind: no struggle */
@@ -606,7 +885,10 @@ void fighter_update(Fighter *f) {
 		}
 		break;
 	case S_GETUP:
-		if (f->anim.done || (f->anim.k == anims[A_IDLE].k && f->timer > 10)) go(f, S_IDLE, A_IDLE);
+		if (f->anim.done || (f->anim.k == anims[A_IDLE].k && f->timer > 10)) {
+			if (f->picked) { f->picked = 0; go(f, S_DIZZY, A_DIZZY); f->timer = -45; }
+			else go(f, S_IDLE, A_IDLE);
+		}
 		break;
 	case S_TAUNT:
 		if (f->anim.done) { add_heat(f, 25); go(f, S_IDLE, A_IDLE); }
@@ -638,18 +920,49 @@ void fighter_update(Fighter *f) {
 	case S_ROLL:
 		roll_step(f);
 		break;
+	case S_GUARD:
+		if (f->anim.done) go(f, S_IDLE, A_IDLE);
+		break;
+	case S_SUBMIT:
+		ground_hold_step(f);
+		break;
+	case S_SUBMITTED:
+		break;                   /* (the one holding him runs it) */
+	case S_CLIMB:
+		path_step(f, 0);
+		if (f->timer >= f->tn) {
+			f->yaw = iatan2(-f->x, -f->z);               /* turned to face the ring */
+			go(f, S_PERCH, A_PERCH);
+			add_heat(f, 6);
+		}
+		break;
+	case S_PERCH:
+		face_opp(f, 60);
+		if (f->pressed & (K_STRIKE | K_KICK | K_GRAB)) { start_dive(f); break; }
+		if ((f->pressed & K_RUN) || f->timer > 360) {
+			/* back down */
+			f->gy = 0;
+			f->x = f->x > 0 ? EDGE - 40 : -(EDGE - 40);
+			f->z = f->z > 0 ? EDGE - 40 : -(EDGE - 40);
+			go(f, S_IDLE, A_IDLE);
+		}
+		break;
+	case S_DIVE:
+		path_step(f, 260);
+		if (f->timer >= f->tn) land_dive(f);
+		break;
 	case S_PINNED: case S_WIN: case S_LOSE:
 		break;
 	}
 	anim_step(&f->anim);
-	if (f->state != S_THROWN && f->state != S_ROLL) apply_fwd(f);
+	if (f->state != S_THROWN && f->state != S_ROLL && f->state != S_CLIMB && f->state != S_DIVE) apply_fwd(f);
 }
 
 /* keeps them apart, inside the ropes */
 void fighters_separate(Fighter *a, Fighter *b) {
 	for (int i = 0; i < 2; i++) {
 		Fighter *f = i ? b : a;
-		if (f->state == S_THROWN || f->state == S_ROLL) continue;
+		if (f->state == S_THROWN || f->state == S_ROLL || f->state == S_CLIMB || f->state == S_PERCH || f->state == S_DIVE) continue;
 		if (!f->outside) {
 			if (f->x > EDGE) f->x = EDGE;
 			if (f->x < -EDGE) f->x = -EDGE;
@@ -686,13 +999,14 @@ void fighter_pose_root(Fighter *f) {
 	f->root.yaw = f->yaw;
 	f->root.pitch = (f->ai_plan < 0 && f->anim.pitch) ? -f->anim.pitch : f->anim.pitch;
 	f->root.roll = 0;
-	if (f->state == S_PINNED) {
+	if (f->state == S_PINNED || f->state == S_SUBMITTED || (f->state == S_LOSE && f->opp->state == S_WIN && match.method && match.method[0] == 'S')) {
 		f->root.pos.vy = -56 + f->gy;
 		f->root.pitch = f->ai_plan < 0 ? -1024 : 1024;
 	}
 }
 
 /* ---- the CPU -------------------------------------------------------------------------------------------------------- */
+#define PLAN_TOP 30                         /* (ai_plan: heading for the turnbuckle) */
 static void press(Fighter *f, uint16_t k) { f->pressed |= k; f->keys |= k; }
 
 static void walk_toward(Fighter *f, int tx, int tz) {
@@ -728,6 +1042,17 @@ void cpu_think(Fighter *f) {
 	case S_DOWN:
 		if (rnd(5) == 0) press(f, K_STRIKE);
 		return;
+	case S_SUBMITTED: {
+		/* crawl for the nearest rope */
+		int ax = f->x < 0 ? -f->x : f->x, az = f->z < 0 ? -f->z : f->z;
+		if (ax > az) f->keys |= f->x > 0 ? K_RIGHT : K_LEFT;
+		else f->keys |= f->z > 0 ? K_UP : K_DOWN;
+		return;
+	}
+	case S_PERCH:
+		if (f->timer > 12 && (lying(o) || upright(o)) && !o->outside && dist_to(f, o) < 1300 && rnd(6) == 0) press(f, K_STRIKE);
+		else if (f->timer > 120 || o->outside) press(f, K_RUN);
+		return;
 	case S_PINNED:
 		return;                                     /* (decided at the pin's start) */
 	case S_TIEUP: case S_TIED:
@@ -741,6 +1066,12 @@ void cpu_think(Fighter *f) {
 		}
 		return;
 	case S_IDLE: case S_WALK:
+		/* see it coming: block / reverse */
+		if (!f->guard_cd && same_level(f, o) && dist_to(f, o) < 380 &&
+		    ((o->state == S_STRIKE && !o->hit_done && o->timer == 1) || (o->state == S_REACH && o->timer == 1) ||
+		     (o->state == S_RUN && dist_to(f, o) < 300 && rnd(3) == 0))) {
+			if (rnd(100) < 22) { press(f, K_COUNTER); return; }
+		}
 		break;
 	case S_RUN:
 		f->keys |= K_RUN;
@@ -769,14 +1100,42 @@ void cpu_think(Fighter *f) {
 		return;
 	}
 	if (lying(o)) {
+		if (f->ai_plan == PLAN_TOP) {
+			/* going up top: to the nearest corner, then climb */
+			if (o->timer < 30 || o->outside) { f->ai_plan = 0; return; }
+			int cx = f->x < 0 ? -(EDGE - 120) : EDGE - 120, cz = f->z < 0 ? -(EDGE - 120) : EDGE - 120;
+			if (in_corner(f)) { press(f, K_RUN); f->ai_plan = 0; return; }
+			walk_toward(f, cx, cz);
+			return;
+		}
 		if (f->ai_timer) return;
+		if (!f->outside && o->timer > 70 && in_corner(o) == 0 && rnd(100) < 20 &&
+		    ((f->x < 0 ? -f->x : f->x) > EDGE - 700) && ((f->z < 0 ? -f->z : f->z) > EDGE - 700)) {
+			f->ai_plan = PLAN_TOP;
+			return;
+		}
 		if (d > 300) { walk_toward(f, o->x + 200, o->z); return; }
 		int r = rnd(100);
-		if (o->damage > 380 && r < 45) press(f, K_GRAB);
-		else if (r < 70) press(f, K_STRIKE);
-		else if (r < 82) press(f, K_KICK);
-		else if (r < 90 && f->heat < 100) press(f, K_TAUNT);
+		static const uint16_t gdirs[] = { K_DOWN, K_LEFT, K_RIGHT };
+		if (o->damage > 380 && r < 40) press(f, K_GRAB);
+		else if (r < 56) { f->keys |= gdirs[rnd(3)]; press(f, K_GRAB); }
+		else if (r < 62 && o->damage < 700) { f->keys |= K_UP; press(f, K_GRAB); }
+		else if (r < 80) press(f, K_STRIKE);
+		else if (r < 88) press(f, K_KICK);
+		else if (r < 94 && f->heat < 100) press(f, K_TAUNT);
 		f->ai_timer = 12 + rnd(20);
+		return;
+	}
+	if (f->ai_plan == PLAN_TOP) f->ai_plan = 0;
+	if (o->state == S_PERCH || o->state == S_CLIMB) {
+		/* knock him off the top */
+		if (d > 260) { walk_toward(f, o->x, o->z); return; }
+		if (!f->ai_timer) { press(f, K_STRIKE); f->ai_timer = 10; }
+		return;
+	}
+	if (o->state == S_DIZZY && d < 300 && !f->ai_timer) {
+		press(f, K_GRAB);
+		f->ai_timer = 20;
 		return;
 	}
 	if (!upright(o)) return;

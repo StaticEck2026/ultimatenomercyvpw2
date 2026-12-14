@@ -18,7 +18,10 @@
 
 enum {
 	S_IDLE, S_WALK, S_RUN, S_STRIKE, S_REACH, S_TIEUP, S_TIED, S_THROW, S_THROWN, S_HIT, S_KNOCKDOWN, S_DOWN, S_GETUP,
-	S_GROUND_ATK, S_PIN, S_PINNED, S_TAUNT, S_WHIPPED, S_DIZZY, S_WIN, S_LOSE, S_ROLL
+	S_GROUND_ATK, S_PIN, S_PINNED, S_TAUNT, S_WHIPPED, S_DIZZY, S_WIN, S_LOSE, S_ROLL,
+	S_GUARD,        /* R1: blocking; early on, a strike or a grab at him is countered */
+	S_SUBMIT, S_SUBMITTED,   /* a hold on the mat: the one holding it, and the one in it */
+	S_CLIMB, S_PERCH, S_DIVE /* up the turnbuckle, on top, and off it */
 };
 
 /* buttons (logical, after the pad mapping) */
@@ -28,8 +31,9 @@ enum {
 	K_GRAB = 32,     /* circle */
 	K_RUN = 64,      /* cross */
 	K_KICK = 128,    /* triangle */
-	K_TAUNT = 256,   /* L1 / R1 */
+	K_TAUNT = 256,   /* L1 / L2 */
 	K_START = 512,
+	K_COUNTER = 1024,/* R1 / R2 */
 };
 
 typedef struct Fighter Fighter;
@@ -64,6 +68,13 @@ struct Fighter {
 	int ai_timer, ai_plan;
 	uint16_t keys, pressed;
 	int flash;
+	int guard_cd;          /* frames before he can guard again */
+	int ctr_tried;         /* has tried to reverse this throw */
+	int picked;            /* hauled up: dizzy once on his feet */
+	int heat_full;         /* frames with a full HEAT meter (it fades if he sits on it) */
+	int hold_t;            /* frames into a hold on the mat */
+	int gy0, gy1, tn;      /* climb / dive: the ground height from, to, and the frames it takes (roll_x0.. the path) */
+	int dive_kind;         /* 0 onto a lying man, 1 into a standing one */
 	Fighter *opp;
 	Root root;
 };
@@ -77,6 +88,8 @@ typedef struct {
 	int count_timer;
 	const char *banner;    /* a move's name, shown for a while */
 	int banner_timer;
+	const char *sub;       /* a second line: REVERSAL!, ROPE BREAK... */
+	int sub_timer;
 	int shake;
 } MatchState;
 

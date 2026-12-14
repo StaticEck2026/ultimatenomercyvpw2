@@ -110,7 +110,8 @@ static uint16_t map_keys(uint16_t b) {
 	if (b & PAD_CIRCLE) k |= K_GRAB;
 	if (b & PAD_CROSS) k |= K_RUN;
 	if (b & PAD_TRIANGLE) k |= K_KICK;
-	if (b & (PAD_L1 | PAD_R1 | PAD_L2 | PAD_R2)) k |= K_TAUNT;
+	if (b & (PAD_L1 | PAD_L2)) k |= K_TAUNT;
+	if (b & (PAD_R1 | PAD_R2)) k |= K_COUNTER;
 	if (b & PAD_START) k |= K_START;
 	return k;
 }
@@ -154,7 +155,7 @@ static void draw_world(int crowd_flash) {
 	pri = stage_draw(buf[cur].ot, OT_LEN, pri, crowd_flash);
 	for (int i = 0; i < 2; i++) {
 		Fighter *f = &fighters[i];
-		pri = shadow_draw(buf[cur].ot, OT_LEN, pri, f->root.pos.vx, f->root.pos.vz, 110, f->gy);
+		pri = shadow_draw(buf[cur].ot, OT_LEN, pri, f->root.pos.vx, f->root.pos.vz, 110, f->gy > 0 ? f->gy : 0);
 	}
 	pri = shadow_draw(buf[cur].ot, OT_LEN, pri, ref.x, ref.z, 90, 0);
 	pri = model_draw(&ref_model, &ref.root, &ref.anim.cur, buf[cur].ot, OT_LEN, pri, 0);
@@ -188,6 +189,10 @@ static void draw_hud(void) {
 	if (match.banner_timer > 0) {
 		match.banner_timer--;
 		text_c(64, match.banner);
+	}
+	if (match.sub_timer > 0) {
+		match.sub_timer--;
+		text_c(76, match.sub);
 	}
 	if (match.count > 0 || fighters[0].state == S_PIN || fighters[1].state == S_PIN) {
 		static const char *const n[] = { "", "ONE", "TWO", "THREE" };

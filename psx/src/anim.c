@@ -42,6 +42,14 @@ const Pose poses[NPOSES] = {
 	[P_DIVE]       = POSE(Z0, R(-10,0,0), R(-20,0,0), R(150,0,6), R(20,0,0), R(150,0,-6), R(20,0,0), R(-10,0,6), R(-30,0,0), R(-10,0,-6), R(-30,0,0)),
 	[P_REF_UP]     = POSE(Z0, R(-30,0,0), R(10,0,0), R(165,0,6), R(10,0,0), R(50,0,-10), R(60,0,0), R(90,0,6), R(-90,0,0), R(4,0,-6), R(-90,0,0)),
 	[P_REF_DOWN]   = POSE(Z0, R(-70,0,0), R(20,0,0), R(60,0,6), R(0,0,0), R(50,0,-10), R(60,0,0), R(90,0,6), R(-90,0,0), R(4,0,-6), R(-90,0,0)),
+	/* forearms up in front of the face */
+	[P_BLOCK]      = POSE(Z0, R(-10,0,0), R(10,0,0), R(60,0,20), R(120,0,0), R(60,0,-20), R(120,0,0), R(20,0,3), R(-25,0,0), R(10,0,-3), R(-25,0,0)),
+	/* a step up the turnbuckle: hands up on the top rope, one knee high */
+	[P_CLIMB]      = POSE(Z0, R(-10,0,0), R(-6,0,0), R(150,0,10), R(30,0,0), R(150,0,-10), R(30,0,0), R(80,0,4), R(-90,0,0), R(10,0,-3), R(-10,0,0)),
+	/* crouched on the top rope, arms out for balance */
+	[P_PERCH]      = POSE(Z0, R(-30,0,0), R(10,0,0), R(40,0,40), R(30,0,0), R(40,0,-40), R(30,0,0), R(84,0,6), R(-110,0,0), R(84,0,-6), R(-110,0,0)),
+	/* kneeling over a man on the mat, arms wrapped low */
+	[P_GHOLD]      = POSE(Z0, R(-40,0,0), R(20,0,0), R(60,0,-14), R(60,0,0), R(60,0,14), R(60,0,0), R(90,0,8), R(-100,0,0), R(30,0,-8), R(-100,0,0)),
 	[P_REF_POINT]  = POSE(Z0, R(-6,0,0), R(4,0,0), R(150,0,30), R(0,0,0), R(6,0,-10), R(25,0,0), R(14,0,3), R(-22,0,0), R(14,0,-3), R(-22,0,0)),
 };
 
@@ -70,6 +78,16 @@ static const Key k_roll[] = { {P_CROUCH, 8, 160, 0, 0}, {P_TUCK, 8, 260, 700, 0}
 /* the referee: hand up, slap the mat (40 frames: one count) */
 static const Key k_refslap[] = { {P_REF_UP, 30, 150, 0, 0}, {P_REF_DOWN, 6, 150, 0, 0}, {P_REF_DOWN, 4, 150, 0, 0} };
 static const Key k_refout[] = { {P_REF_POINT, 15, 0, 0, 0}, {P_STAND, 15, 0, 0, 0} };
+/* R1: a block that, timed, becomes a counter (the first 16 frames are live) */
+static const Key k_guard[] = { {P_BLOCK, 3, 10, 0, 0}, {P_BLOCK, 13, 10, 0, 0}, {P_STAND, 7, 0, 0, 0} };
+/* up the turnbuckle (the code lifts him and moves him into the corner) */
+static const Key k_climb[] = { {P_CLIMB, 9, 0, 0, 0}, {P_PERCH, 9, 60, 0, 0}, {P_CLIMB, 9, 0, 0, 0}, {P_PERCH, 9, 120, 0, 0} };
+static const Key k_perch[] = { {P_PERCH, 20, 120, 0, 0}, {P_PERCH, 20, 104, 0, 0} };
+/* off the top: spring, stretch out, land flat on the front (24 frames in the air) */
+static const Key k_dive[] = { {P_CROUCH, 5, 110, 0, 0}, {P_DIVE, 9, 0, -600, 0}, {P_ARMS_OUT, 10, 296, -1024, 0}, {P_ARMS_OUT, 20, 296, -1024, 0} };
+static const Key k_ghold[] = { {P_GHOLD, 8, 170, 0, 30}, {P_GHOLD, 14, 160, 0, 30}, {P_GHOLD, 14, 176, 0, 30} };
+/* hauling a man up off the mat */
+static const Key k_pickup[] = { {P_CROUCH, 8, 120, 0, 0}, {P_REACH, 12, 30, 0, -20}, {P_STAND, 8, 0, 0, -20} };
 static const Key k_dizzy[] = { {P_HIT2, 16, 10, 0, 0}, {P_LIMP, 16, 10, 0, 0} };
 
 #define A(k, loop) { k, sizeof k / sizeof k[0], loop }
@@ -79,6 +97,8 @@ const Anim anims[NANIMS] = {
 	[A_DOWN] = A(k_down, 1), [A_GETUP] = A(k_getup, 0), [A_STOMP] = A(k_stomp, 0), [A_PIN] = A(k_pin, 0),
 	[A_TAUNT] = A(k_taunt, 0), [A_CLOTHES] = A(k_clothes, 0), [A_ELBOWDROP] = A(k_elbow, 0), [A_HEADBUTT] = A(k_headbutt, 0),
 	[A_DIZZY] = A(k_dizzy, 1), [A_ROLL] = A(k_roll, 0), [A_REFSLAP] = A(k_refslap, 0), [A_REFOUT] = A(k_refout, 1),
+	[A_GUARD] = A(k_guard, 0), [A_CLIMB] = A(k_climb, 0), [A_PERCH] = A(k_perch, 1), [A_DIVE] = A(k_dive, 0),
+	[A_GHOLD] = A(k_ghold, 1), [A_PICKUP] = A(k_pickup, 0),
 };
 
 /* throws: attacker key, defender key, defender's pelvis from the attacker's ground point (x, y, z), his yaw */

@@ -64,7 +64,8 @@ int model_from_blob(Model *m, uint8_t *blob, int size, int slot, int version) {
 		if (n > NMOVES) return 0;
 		memcpy(m->moves, q, n * sizeof(MoveDef));
 		for (int i = 0; i < n; i++) m->moves[i].name[19] = 0;
-		m->has_moves = n == NMOVES;
+		for (int i = n; i < NMOVES; i++) { m->moves[i].name[0] = 0; m->moves[i].arc = 0xFF; }   /* (an older pack) */
+		m->has_moves = n >= NMOVES_V2;
 		q += n * sizeof(MoveDef);
 	}
 	for (int i = 0; i < m->ntex; i++) {

@@ -44,8 +44,11 @@ enum {
 	MV_STRONG_B, MV_STRONG_B_UP, MV_STRONG_B_SIDE, MV_STRONG_B_DOWN,
 	MV_FINISHER, MV_BACK_A, MV_BACK_B, MV_RUNNING,
 	MV_PUNCH, MV_KICK, MV_STOMP, MV_ELBOWDROP, MV_RUN_STRIKE,
+	/* ground moves on a lying man: at his head or his legs, he face up or face down (a hold, or a strike) */
+	MV_GROUND_HEAD_UP, MV_GROUND_HEAD_DOWN, MV_GROUND_LEGS_UP, MV_GROUND_LEGS_DOWN,
 	NMOVES
 };
+#define NMOVES_V2 25        /* (the first ROSTER.BIN v2 packs carried these many) */
 
 typedef struct {
 	char name[20];
