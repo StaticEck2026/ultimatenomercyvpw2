@@ -15,8 +15,14 @@
 #define APRON     APRON_EDGE
 #define APRON_Y   FLOOR_Y
 #define POST_TOP  (-520)                /* 1.42 m above the mat */
+#define POST_AT   (APRON - 40)          /* the posts: at the corners of the apron */
+#ifndef SKIRT_CULL
+#define SKIRT_CULL (-1)
+#endif
+#define CORNER_CUT 90                   /* (the skirt stops short of each corner, round the post) */
 
 static int ot_len_;
+static int cull_;          /* (solid shapes: their back faces are skipped) */
 
 static char *quad(char *pri, uint32_t *ot, SVECTOR *a, SVECTOR *b, SVECTOR *c, SVECTOR *d, int r, int g, int bl, int bias) {
 	POLY_F4 *p = (POLY_F4 *)pri;
@@ -25,7 +31,7 @@ static char *quad(char *pri, uint32_t *ot, SVECTOR *a, SVECTOR *b, SVECTOR *c, S
 	gte_rtpt();
 	gte_nclip();
 	gte_stopz(&nc);
-	if (nc == 0) return pri;                                 /* (the arena is drawn two-sided: only edge-on quads go) */
+	if (nc == 0 || (cull_ > 0 && nc < 0) || (cull_ < 0 && nc > 0)) return pri;            /* (the arena is drawn two-sided: only edge-on quads go) */
 	gte_stsz3(&z0, &z1, &z2);
 	gte_stsxy3(&p->x0, &p->x1, &p->x2);
 	gte_ldv0(d);
@@ -79,6 +85,44 @@ static char *box(char *pri, uint32_t *ot, int x0, int y0, int z0, int x1, int y1
 	static const int SH[6] = { 100, 90, 80, 110, 130, 60 };
 	for (int f = 0; f < 6; f++)
 		pri = quad(pri, ot, &v[F[f][0]], &v[F[f][1]], &v[F[f][2]], &v[F[f][3]], r * SH[f] >> 7, g * SH[f] >> 7, b * SH[f] >> 7, 0);
+	return pri;
+}
+
+/* an upright round post (eight sides) */
+static char *prism(char *pri, uint32_t *ot, int x, int z, int rad, int y0, int y1, int r, int g, int b) {
+	static const int SH[8] = { 120, 104, 84, 70, 64, 74, 92, 112 };
+	cull_ = 1;
+	for (int i = 0; i < 8; i++) {
+		int a0 = i * 512, a1 = a0 + 512;
+		SVECTOR p = { x + (icos(a0) * rad >> 12), y0, z + (isin(a0) * rad >> 12) };
+		SVECTOR q = { x + (icos(a1) * rad >> 12), y0, z + (isin(a1) * rad >> 12) };
+		SVECTOR q2 = { q.vx, y1, q.vz }, p2 = { p.vx, y1, p.vz };
+		pri = quad(pri, ot, &p, &q, &q2, &p2, r * SH[i] >> 7, g * SH[i] >> 7, b * SH[i] >> 7, 0);
+	}
+	SVECTOR c[4];                                            /* the top */
+	for (int i = 0; i < 4; i++) { c[i].vx = x + (icos(i * 1024) * rad >> 12); c[i].vy = y0; c[i].vz = z + (isin(i * 1024) * rad >> 12); }
+	pri = quad(pri, ot, &c[0], &c[1], &c[2], &c[3], r, g, b, 0);
+	cull_ = 0;
+	return pri;
+}
+
+/* a box turned on the ground: centre (x, y, z), facing (ux, uz) (a 4096 unit vector), half depth along the facing,
+ * half width across, half height */
+static char *obox(char *pri, uint32_t *ot, int x, int y, int z, int ux, int uz, int hd, int hw, int hh, int r, int g, int b) {
+	int ax = ux * hd >> 12, az = uz * hd >> 12;              /* (along) */
+	int cx = -uz * hw >> 12, cz = ux * hw >> 12;             /* (across) */
+	SVECTOR v[8];
+	for (int i = 0; i < 8; i++) {
+		int sa = (i & 1) ? 1 : -1, sc = (i & 2) ? 1 : -1, sy = (i & 4) ? 1 : -1;
+		v[i].vx = x + sa * ax + sc * cx; v[i].vz = z + sa * az + sc * cz; v[i].vy = y + sy * hh;
+	}
+	/* faces: front (+along) brightest, the top, the sides, the back */
+	static const uint8_t F[6][4] = { {1,3,7,5}, {0,4,6,2}, {0,1,5,4}, {2,6,7,3}, {0,2,3,1}, {4,5,7,6} };
+	static const int SH[6] = { 132, 60, 96, 96, 112, 70 };
+	cull_ = 1;
+	for (int f = 0; f < 6; f++)
+		pri = quad(pri, ot, &v[F[f][0]], &v[F[f][1]], &v[F[f][2]], &v[F[f][3]], r * SH[f] >> 7, g * SH[f] >> 7, b * SH[f] >> 7, 0);
+	cull_ = 0;
 	return pri;
 }
 
@@ -295,25 +339,51 @@ char *stage_draw(uint32_t *ot, int ot_len, char *pri, int flash) {
 		SVECTOR o = { -476, MAT_Y - 1, 225 }, u = { 56, 0, 0 }, v = { 0, 0, -90 };
 		pri = logo(pri, ot, &o, &u, &v, 210, 210, 225, 36);
 	}
-	/* the apron's edge, and its skirt (black, a red band and the logo on each side) */
+	/* the apron's skirt (black, a red band and the logo on each side), hung between the corner posts */
 	for (int s = 0; s < 4; s++) {
 		static const int sx[4][4] = { {-1,1,1,1}, {1,1,1,-1}, {1,-1,-1,-1}, {-1,-1,-1,1} };
-		SVECTOR a = { sx[s][0] * APRON, MAT_Y, sx[s][1] * APRON }, b = { sx[s][2] * APRON, MAT_Y, sx[s][3] * APRON };
+		const int K = APRON - CORNER_CUT;
+		/* (the side runs short of each corner by CORNER_CUT; the post stands in the cut) */
+		SVECTOR a = { sx[s][0] * (sx[s][0] == sx[s][2] ? APRON : K), MAT_Y, sx[s][1] * (sx[s][1] == sx[s][3] ? APRON : K) };
+		SVECTOR b = { sx[s][2] * (sx[s][0] == sx[s][2] ? APRON : K), MAT_Y, sx[s][3] * (sx[s][1] == sx[s][3] ? APRON : K) };
 		SVECTOR c = { b.vx, APRON_Y, b.vz }, d = { a.vx, APRON_Y, a.vz };
-		pri = grid(pri, ot, &a, &b, &c, &d, 4, 1, 18, 18, 22, 0, 24);
+		cull_ = SKIRT_CULL;                      /* (seen from outside only: from in the ring, it's under the canvas) */
+		pri = grid(pri, ot, &a, &b, &c, &d, 6, 1, 18, 18, 22, 0, 24);
+		{
+			/* the cut corner behind the post at b's end */
+			SVECTOR e = { b.vx, MAT_Y, b.vz }, f;
+			f.vx = sx[s][2] * APRON; f.vz = sx[s][3] * APRON;
+			if (sx[s][0] == sx[s][2]) { f.vx = sx[s][2] * K; f.vz = sx[s][3] * APRON; e.vz = sx[s][3] * K; e.vx = sx[s][2] * APRON; }
+			else { f.vx = sx[s][2] * APRON; f.vz = sx[s][3] * K; e.vx = sx[s][2] * K; e.vz = sx[s][3] * APRON; }
+			f.vy = MAT_Y;
+			SVECTOR g = { f.vx, APRON_Y, f.vz }, h = { e.vx, APRON_Y, e.vz };
+			pri = quad(pri, ot, &e, &f, &g, &h, 14, 14, 18, 24);
+		}
 		/* the red band along the top */
 		SVECTOR e = { a.vx, MAT_Y + 40, a.vz }, f = { b.vx, MAT_Y + 40, b.vz };
 		int ox = (b.vx > a.vx) - (b.vx < a.vx) == 0 ? (a.vx > 0 ? 2 : -2) : 0, oz = ox ? 0 : (a.vz > 0 ? 2 : -2);
 		SVECTOR a1 = { a.vx + ox, a.vy, a.vz + oz }, b1 = { b.vx + ox, b.vy, b.vz + oz }, e1 = { e.vx + ox, e.vy, e.vz + oz }, f1 = { f.vx + ox, f.vy, f.vz + oz };
-		pri = grid(pri, ot, &a1, &b1, &f1, &e1, 4, 1, 170, 20, 20, 0, 23);
+		pri = grid(pri, ot, &a1, &b1, &f1, &e1, 6, 1, 170, 20, 20, 0, 18);
 		/* the logo, centred on the skirt, readable from outside (not on the far side: the ring hides it) */
 		if (a.vz > 0 && b.vz > 0) continue;
 		int cell = 40, w = 17 * cell;
-		int dx = (b.vx - a.vx) / (2 * APRON), dz = (b.vz - a.vz) / (2 * APRON);   /* (unit along the side) */
+		int dx = (b.vx > a.vx) - (b.vx < a.vx), dz = (b.vz > a.vz) - (b.vz < a.vz);   /* (unit along the side) */
 		/* reading direction: seen from outside, left to right is the reverse of a->b for this winding */
 		SVECTOR o = { (a.vx + b.vx) / 2 + ox * 2 + dx * w / 2, MAT_Y + 120, (a.vz + b.vz) / 2 + oz * 2 + dz * w / 2 };
 		SVECTOR u = { -dx * cell, 0, -dz * cell }, v = { 0, 40, 0 };
-		pri = logo(pri, ot, &o, &u, &v, 235, 235, 235, 22);
+		cull_ = -SKIRT_CULL;                     /* (the logo's cells run the other way round) */
+		pri = logo(pri, ot, &o, &u, &v, 235, 235, 235, 12);
+		cull_ = 0;
+	}
+	/* the canvas turned down over the apron's edge: a darker border all round */
+	for (int s = 0; s < 4; s++) {
+		int sg = s & 1 ? 1 : -1, w = 34;
+		SVECTOR a, b, c, d;
+		if (s < 2) { a = (SVECTOR){ sg * APRON, MAT_Y - 1, -APRON }; b = (SVECTOR){ sg * APRON, MAT_Y - 1, APRON };
+		             c = (SVECTOR){ sg * (APRON - w), MAT_Y - 1, APRON - w }; d = (SVECTOR){ sg * (APRON - w), MAT_Y - 1, -APRON + w }; }
+		else { a = (SVECTOR){ -APRON, MAT_Y - 1, sg * APRON }; b = (SVECTOR){ APRON, MAT_Y - 1, sg * APRON };
+		       c = (SVECTOR){ APRON - w, MAT_Y - 1, sg * (APRON - w) }; d = (SVECTOR){ -APRON + w, MAT_Y - 1, sg * (APRON - w) }; }
+		pri = grid(pri, ot, &a, &b, &c, &d, 6, 1, 56, 72, 120, 0, 40);
 	}
 	/* the floor: padded mats ringside, bare concrete beyond the barricade */
 	pri = lit_floor(pri, ot, -BARRIER, -BARRIER, BARRIER, BARRIER, APRON_Y, 6, 34, 38, 60, 0, 0, BARRIER * 2, 44);
@@ -387,17 +457,26 @@ char *stage_draw(uint32_t *ot, int ot_len, char *pri, int flash) {
 			pri = box(pri, ot, xa < xb ? xa : xb, h, z0 < 0 ? z0 - 320 : z0, xa < xb ? xb : xa, APRON_Y - k * (APRON_Y / 3), z0 < 0 ? z0 : z0 + 320, 120, 122, 130);
 		}
 	}
-	/* posts, padded at the top, and the turnbuckle pads */
+	/* the corners: a round steel post at each corner of the apron, padded from the apron up; three turnbuckles hooked
+	 * to it, their pads turned to face the middle of the ring where the ropes meet */
 	for (int i = 0; i < 4; i++) {
-		int x = (i & 1) ? RH : -RH, z = (i & 2) ? RH : -RH;
-		pri = box(pri, ot, x - 24, POST_TOP, z - 24, x + 24, APRON_Y, z + 24, 170, 172, 180);
-		pri = box(pri, ot, x - 30, POST_TOP - 30, z - 30, x + 30, POST_TOP, z + 30, 30, 30, 34);
+		int sx = (i & 1) ? 1 : -1, sz = (i & 2) ? 1 : -1;
+		int px = sx * POST_AT, pz = sz * POST_AT;
+		int red = i == 0 || i == 3;
+		pri = prism(pri, ot, px, pz, 30, MAT_Y, APRON_Y, 170, 172, 180);                       /* steel, under the apron */
+		pri = prism(pri, ot, px, pz, 40, POST_TOP, MAT_Y, 26, 26, 30);                         /* the post pad */
+		pri = prism(pri, ot, px, pz, 42, POST_TOP + 60, POST_TOP + 150, red ? 190 : 30, 34, red ? 34 : 190);   /* its band */
+		const int ux = -sx * 2896, uz = -sz * 2896;                                             /* (toward the middle) */
 		for (int k = 0; k < 3; k++) {
 			int y = ROPE_Y(k);
-			int ix = x > 0 ? -1 : 1, iz = z > 0 ? -1 : 1;           /* (toward the ring) */
-			int cx = x + ix * 24, cz = z + iz * 24;
-			int rr = i == 0 || i == 3 ? 200 : 40, bb = i == 0 || i == 3 ? 40 : 200;
-			pri = box(pri, ot, cx - 34, y - 32, cz - 34, cx + 34, y + 32, cz + 34, rr, 40, bb);
+			/* the pad: just behind where the ropes meet */
+			int cx = sx * (RH + 22), cz = sz * (RH + 22);
+			pri = obox(pri, ot, cx, y, cz, ux, uz, 24, 64, 42, red ? 200 : 40, 40, red ? 40 : 200);
+			/* the steel turnbuckle behind it, to the post */
+			{
+				SVECTOR a = { cx, y - 7, cz }, b = { px, y - 7, pz }, c = { px, y + 7, pz }, d = { cx, y + 7, cz };
+				pri = quad(pri, ot, &a, &b, &c, &d, 150, 150, 160, 0);
+			}
 		}
 	}
 	for (int k = 0; k < 3; k++) {

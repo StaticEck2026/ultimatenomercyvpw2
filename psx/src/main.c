@@ -148,6 +148,19 @@ static void camera_update(int snap) {
 	int sx = 0, sy = 0;
 	if (match.shake) { sx = rnd(match.shake * 6) - match.shake * 3; sy = rnd(match.shake * 6) - match.shake * 3; match.shake--; }
 	VECTOR eye = { cam_x + sx, -1300 + sy, cam_z };
+#ifdef UNM_TEST_CAM
+	/* (a test build: fixed views of the ring) */
+	static const int tv[][5] = {
+		{ -2300, -800, -2300, 512, -260 },     /* a corner, from outside */
+		{ 0, 200, -2500, 0, -60 },              /* the apron side, from the floor */
+		{ 2000, -300, -1700, -600, -150 },      /* the far corner, steps and posts */
+		{ -500, -560, -500, 2560, -120 },        /* close on a corner's turnbuckles, from inside */
+	};
+	const int *v = tv[UNM_TEST_CAM];
+	eye = (VECTOR){ v[0], v[1], v[2] };
+	cam_set(&eye, v[3], v[4]);
+	return;
+#endif
 	cam_set(&eye, 0, -400);
 }
 

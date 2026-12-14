@@ -20,8 +20,11 @@ ROM they supply, like everything else in this project.
   (and a little of his chest) to watch the other man.
 - The arena: a crowd on all four sides (a generated picture of fans that stand and cheer on big moments), a padded
   barricade with a steel rail, ringside mats, an entrance ramp up to a stage with a big screen and a lighting truss, an
-  announce table, steel steps at two corners. The ring: a canvas lit from above with the logo in the middle, a black
-  apron skirt with a red band and the logo, padded posts and turnbuckles.
+  announce table, steel steps at two corners. The ring is built like a real one: the canvas runs out past the ropes onto a 2 ft
+  apron and turns down over its edge; round steel posts stand at the four corners of the apron, from the floor up,
+  padded above the apron with a corner-coloured band; three turnbuckles at each corner are hooked to the post and their
+  pads turn to face the middle of the ring where the ropes meet; the black skirt with a red band and the logo hangs
+  between the posts down to the floor.
 - The original wrestlers are rounded, shaded figures (lofted cross-sections: shoulders, chest, waist, tapering limbs,
   a face, hair, knee pads, boots) at a 6'2" scale.
 - Real-life proportions: everything is built to one scale (1 m = 367 units, a 6'2" wrestler stands 690 tall). The
