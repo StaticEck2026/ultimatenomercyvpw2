@@ -50,6 +50,7 @@ file picker; the ROM is copied into the app and reopened on the next start. Ever
     move-editor export-anims    <rom> <dir>      every animation file (anim_XXXXX.bin) plus index.json
     move-editor export-poses    <rom> <dir>      every animation's positioning as JSON (poses_XXXXX.json) plus index.json
     move-editor export-physics  <rom> <out.json> the collision and physics as one JSON file
+    move-editor export-control  <rom> <out.json> the control logic as one JSON file
     move-editor export-skeleton <rom> <out.json>
     move-editor verify          <rom>            every key decoded and encoded again: all must come back the same
     move-editor check           <file.nmmove>
@@ -98,6 +99,20 @@ the setup writes of `link_collision_walls` applied, every chain linked, every no
   walls send a man to (crash 21, teeter 193 ...).
 
 Like everything else read from the ROM, the file stays with you: it isn't in this repository.
+
+## The control JSON (`export-control`)
+
+- `buttons`: the N64 pad bits; the button layout (the default from the menu overlay, and the match overlay's
+  table that turns each place's pad button into the game's), and what each game button does.
+- `moveset_menu`: every entry of the game's own moveset editor (139), by page and section, with the buttons it
+  names ("(U+A)", "(C)+(B)") and the moveset slot it sets: each button combination's slot.
+- `moveset_layout`: how a moveset is packed, and which moves each slot can hold (the value lists).
+- `movesets`: every Superstar entry's moveset unpacked from his moves file: slot -> move, with the menu's label.
+- `states` and `input_handlers`: the wrestler state machine and the helpers that read the buttons, with what each
+  does. These descriptions come from the reverse engineering in this repository (`nmrom/src/control_doc.rs`, made by
+  `tools/gen_control_doc.py` from `exe/WWFNoMercyRecomp/src/game/lifted.cpp`).
+
+The file is read from your ROM, so it stays with you.
 
 ## The `.nmmove` file
 

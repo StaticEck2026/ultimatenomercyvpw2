@@ -2,6 +2,8 @@
 //! per-move files. Nothing from the ROM is in this crate: it is read at run time from the file the user opens.
 
 pub mod anim;
+pub mod control;
+pub mod control_doc;
 pub mod movefile;
 pub mod moves;
 pub mod physics;

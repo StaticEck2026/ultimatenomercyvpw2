@@ -715,6 +715,11 @@ impl App {
                 msg = Some(crate::cli::export_physics(&l.rom, &p).map(|n| format!("Wrote {n} walls to {}", p.display())).unwrap_or_else(|e| e));
                 saved = Some(p);
             }
+            if ui.button("Export controls (JSON)").on_hover_text("the buttons, every button combination's moveset slot, every moveset, the states").clicked() {
+                let p = dir.join("control.json");
+                msg = Some(crate::cli::export_control(&l.rom, &p).map(|n| format!("Wrote the controls ({n} moveset entries) to {}", p.display())).unwrap_or_else(|e| e));
+                saved = Some(p);
+            }
             if ui.button("Export skeleton").clicked() {
                 let p = dir.join("skeleton.json");
                 msg = Some(std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|_| crate::cli::export_skeleton(&l.rom, &p))
