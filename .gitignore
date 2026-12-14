@@ -175,3 +175,6 @@ __pycache__/
 /commentary/moves.txt
 /commentary/lines.tsv
 /exe/WWFNoMercyRecomp/assets/commentary/*/moves.tsv
+
+# PS1 build output left by the other branch (holds ROM-derived data): never tracked
+/psx/build/
